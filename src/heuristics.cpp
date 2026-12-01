@@ -466,19 +466,20 @@ void ClaspVmtf::newConstraint(const Solver& s, const Literal* first, LitVec::siz
 		const bool upAct = types_.inSet(t);
 		const VarVec::size_type mtf = t == Constraint_t::Conflict ? nMove_ : (nMove_*uint32(upAct))/2;
 		for (LitVec::size_type i = 0; i < size; ++i, ++first) {
-			Var v = first->var();
-			score_[v].occ_ += 1 - (((int)first->sign())<<1);
-			if (upAct) { ++score_[v].activity(decay_); }
-			if (mtf && (!nant_ || s.varInfo(v).nant())){
-				if (mtf_.size() < mtf) {
-					mtf_.push_back(v);
-					std::push_heap(mtf_.begin(), mtf_.end(), comp);
-				}
-				else if (comp(v, mtf_[0])) {
-					assert(s.level(v) <= s.level(mtf_[0]));
-					std::pop_heap(mtf_.begin(), mtf_.end(), comp);
-					mtf_.back() = v;
-					std::push_heap(mtf_.begin(), mtf_.end(), comp);
+			if (Var v = first->var()) {
+				score_[v].occ_ += 1 - (((int)first->sign())<<1);
+				if (upAct) { ++score_[v].activity(decay_); }
+				if (mtf && (!nant_ || s.varInfo(v).nant())){
+					if (mtf_.size() < mtf) {
+						mtf_.push_back(v);
+						std::push_heap(mtf_.begin(), mtf_.end(), comp);
+					}
+					else if (comp(v, mtf_[0])) {
+						assert(s.level(v) <= s.level(mtf_[0]));
+						std::pop_heap(mtf_.begin(), mtf_.end(), comp);
+						mtf_.back() = v;
+						std::push_heap(mtf_.begin(), mtf_.end(), comp);
+					}
 				}
 			}
 		}

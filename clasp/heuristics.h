@@ -91,10 +91,9 @@ private:
 		void incOcc(bool sign) { occ += 1 - (2*int(sign)); }
 		uint32 decay(uint32 gd, bool h) {
 			if (uint32 x = (gd-dec)) {
-				// NOTE: shifts might overflow, i.e.
-				// activity is actually shifted by x%32.
-				// We deliberately ignore this "logical inaccuracy"
-				// and treat it as random noise ;)
+				// NOTE: Avoid shift overflow by explicitly shifting modulo 32 (max shift width)
+				// We deliberately ignore this "logical inaccuracy" and treat it as random noise ;)
+				x &= 31u;
 				act >>= x;
 				dec   = uint16(gd);
 				occ  /= (1<<(x*int(h)));
@@ -199,7 +198,7 @@ private:
 		uint32  decay_;     // counter for lazy decaying activity
 		uint32& activity(uint32 globalDecay) {
 			if (uint32 x = (globalDecay - decay_)) {
-				activity_ >>= (x<<1);
+				activity_ >>= (x<<1u) & 31u;
 				decay_ = globalDecay;
 			}
 			return activity_;

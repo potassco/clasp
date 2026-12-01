@@ -425,7 +425,7 @@ bool SatPreprocessor::preprocess(SharedContext& ctx, Options& opts) {
 	}
 	units_.clear();
 	// skip preprocessing if other constraints are UNSAT
-	if (!s->propagate()) return false;
+	if (s->hasConflict() || !s->propagate()) return false;
 	if (ctx.preserveModels()) {
 		opts.disableBce();
 	}

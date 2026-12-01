@@ -811,9 +811,8 @@ bool UncoreMinimize::simplify(Solver& s, bool) {
 	if (s.decisionLevel() == 0) { simplifyDB(s, closed_, false); }
 	return false;
 }
-void UncoreMinimize::reason(Solver& s, Literal, LitVec& out) {
-	uint32 r = initRoot(s);
-	for (uint32 i = 1; i <= r; ++i) {
+void UncoreMinimize::reason(Solver& s, Literal p, LitVec& out) {
+	for (uint32 i = 1; i <= s.level(p.var()); ++i) {
 		out.push_back(s.decision(i));
 	}
 }

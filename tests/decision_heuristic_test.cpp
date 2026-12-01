@@ -272,6 +272,21 @@ TEST_CASE("Lookback heuristics", "[heuristic]") {
 		s.propagate();
 		REQUIRE_FALSE(vmtf.select(s));
 	}
+	SECTION("test vmtf var 0 - 129") {
+		ClaspVmtf vmtf;
+		ctx.master()->setHeuristic(&vmtf, Ownership_t::Retain);
+		ctx.addVar(Var_t::Atom);
+		ctx.addVar(Var_t::Atom);
+		Solver& s = ctx.startAddConstraints();
+		ctx.endInit();
+		Literal con[3] = {negLit(1), posLit(2), ~ctx.stepLiteral()};
+		vmtf.newConstraint(s, con, 3u, Constraint_t::Conflict);
+		REQUIRE(vmtf.select(s));
+		s.propagate();
+		REQUIRE(vmtf.select(s));
+		s.propagate();
+		REQUIRE_FALSE(vmtf.select(s));
+	}
 	SECTION("test vsids") {
 		ClaspVsids vsids;
 		ctx.master()->setHeuristic(&vsids, Ownership_t::Retain);

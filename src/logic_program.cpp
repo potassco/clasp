@@ -1038,7 +1038,12 @@ void LogicProgram::addIntegrity(const Rule& r, const SRule& meta) {
 	}
 }
 bool LogicProgram::assignValue(PrgAtom* a, ValueRep v, PrgEdge reason) {
-	if (a->eq()) { a = getRootAtom(a->id()); }
+	if (a->eq()) {
+		a = getRootAtom(a->id());
+		if (v == value_true && a->value() != value_true && reason.rep != PrgEdge::noEdge().rep && std::find(a->supps_begin(), a->supps_end(), reason) == a->supps_end()) {
+			v = value_weak_true;
+		}
+	}
 	ValueRep old = a->value();
 	if (old == value_weak_true && v != value_weak_true) old = value_free;
 	if (!a->assignValue(v)) { setConflict(); return false; }
@@ -1427,6 +1432,13 @@ void LogicProgram::finalizeDisjunctions(Preprocessor& p, uint32 numSccs) {
 		for (EdgeVec::iterator it = temp.begin(), end = temp.end(); it != end; ++it) {
 			PrgBody* b = getBody(it->node());
 			if (b->relevant() && b->value() != value_false) { supports.push_back(b); }
+		}
+		// disjunction has a variable but is not relevant - fix the value of the variable
+		if ((dx == bot || supports.empty()) && d->hasVar()) {
+			bool ownsVar = ctx()->varInfo(d->var()).type() == Var_t::Atom;
+			if (ownsVar && ok() && !ctx()->addUnary(~d->literal())) {
+				setConflict();
+			}
 		}
 		d->destroy();
 		// create shortcut for supports to avoid duplications during shifting
@@ -2174,9 +2186,15 @@ PrgAtom* LogicProgram::mergeEqAtoms(PrgAtom* a, Id_t rootId) {
 	PrgAtom* root = getAtom(rootId = getRootId(rootId));
 	ValueRep mv   = getMergeValue(a, root);
 	assert(!a->eq() && !root->eq() && !a->frozen());
-	if (a->ignoreScc()) { root->setIgnoreScc(true); }
-	if (mv != a->value()    && !assignValue(a, mv, PrgEdge::noEdge()))   { return 0; }
-	if (mv != root->value() && !assignValue(root, mv, PrgEdge::noEdge())){ return 0; }
+	if (mv != a->value() && !assignValue(a, mv, PrgEdge::noEdge())) { return 0; }
+	if (mv != root->value()) {
+		if (mv == value_true && root->value() != value_true) {
+			mv = value_weak_true;
+		}
+		if (!assignValue(root, mv, PrgEdge::noEdge())) {
+			return 0;
+		}
+	}
 	a->setEq(rootId);
 	incEqs(Var_t::Atom);
 	return root;
@@ -2204,6 +2222,7 @@ PrgBody* LogicProgram::mergeEqBodies(PrgBody* b, Id_t rootId, bool hashEq, bool 
 			setConflict();
 			return 0;
 		}
+		if (b->isFrozen()) { root->markFrozen(); }
 		incEqs(Var_t::Body);
 		b->setEq(rootId);
 		return root;

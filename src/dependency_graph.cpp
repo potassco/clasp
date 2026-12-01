@@ -480,19 +480,22 @@ void PrgDepGraph::NonHcfComponent::ComponentMap::addVars(Solver& generator, cons
 // 2. For each atom ai in atom set occurring in a proper disjunction, [hp(ai) <=> tp(ai), ~up(ai)], where
 //   tp(ai), hp(ai), up(ai) are the input, aux, and output atoms in C.
 void PrgDepGraph::NonHcfComponent::ComponentMap::addAtomConstraints(SharedContext& comp) {
-	ClauseCreator cc1(comp.master()), cc2(comp.master());
+	Solver& cmpSolver = *comp.master();
+	ClauseCreator cc1(&cmpSolver), cc2(&cmpSolver);
 	cc1.addDefaultFlags(ClauseCreator::clause_force_simplify);
 	cc1.start();
-	for (MapRange r = atoms(); r.first != r.second; ++r.first) {
+	for (MapRange r = atoms(); r.first != r.second && !cmpSolver.hasConflict(); ++r.first) {
 		const Mapping& m = *r.first;
 		cc1.add(m.up());
 		if (m.disj()) {
-			cc2.start().add(~m.tp()).add(m.up()).add(m.hp()).end(); // [~tp v up v hp]
-			cc2.start().add(~m.hp()).add(m.tp()).end();  // [~hp v tp]
+			cc2.start().add(~m.tp()).add(m.up()).add(m.hp()).end().ok() && // [~tp v up v hp]
+			cc2.start().add(~m.hp()).add(m.tp()).end().ok() &&   // [~hp v tp]
 			cc2.start().add(~m.hp()).add(~m.up()).end(); // [~hp v ~up]
 		}
 	}
-	cc1.end();
+	if (!cmpSolver.hasConflict()) {
+		cc1.end();
+	}
 }
 
 // Adds constraints stemming from the given bodies to the component program.
@@ -500,10 +503,12 @@ void PrgDepGraph::NonHcfComponent::ComponentMap::addAtomConstraints(SharedContex
 //  [~up(ai) v fb(B) V hp(aj), j != i V up(p), p in B+ ^ C], where
 // hp(ai), up(ai) are the aux and output atoms of ai in C.
 void PrgDepGraph::NonHcfComponent::ComponentMap::addBodyConstraints(const Solver& generator, const SccGraph& dep, uint32 scc, SharedContext& comp) {
-	ClauseCreator cc(comp.master());
+	Solver& cmpSolver = *comp.master();
+	ClauseCreator cc(&cmpSolver);
 	cc.addDefaultFlags(ClauseCreator::clause_force_simplify);
-	ClauseCreator dc(comp.master());
+	ClauseCreator dc(&cmpSolver);
 	MapIt j = mapping.begin() + numAtoms;
+	bool ok = !cmpSolver.hasConflict();
 	for (MapRange r = bodies(); r.first != r.second; ++r.first) {
 		const BodyNode& B = dep.getBody(r.first->node);
 		if (generator.isFalse(B.lit)) { continue; }
@@ -527,7 +532,7 @@ void PrgDepGraph::NonHcfComponent::ComponentMap::addBodyConstraints(const Solver
 				MapIt_c atMapped = findAtom(*hIt);
 				assert(atMapped != atoms().second);
 				cc.add(~atMapped->up());
-				cc.end();
+				ok = ok && cc.end().ok();
 			}
 			else { // disjunctive head
 				const NodeId* dHead = ++hIt;
@@ -543,13 +548,14 @@ void PrgDepGraph::NonHcfComponent::ComponentMap::addBodyConstraints(const Solver
 							dc.add(atMapped->hp());
 						}
 					}
-					dc.end();
+					ok = ok && dc.end();
 				}
 			}
 		}
 		if (!r.first->eq()) { *j++ = *r.first; }
 	}
 	mapping.erase(j, mapping.end());
+	assert(ok || cmpSolver.hasConflict());
 }
 
 // Maps the generator assignment given in s to a list of tester assumptions.
@@ -648,7 +654,10 @@ void PrgDepGraph::NonHcfComponent::assumptionsFromAssignment(const Solver& s, Li
 }
 
 bool PrgDepGraph::NonHcfComponent::test(const Solver& generator, const LitVec& assume, VarVec& unfoundedOut) const {
-	assert(generator.id() < prg_->concurrency() && "Invalid id!");
+	if (!prg_->ok()) {
+		return true;
+	}
+	assert(prg_->hasSolver(generator.id()) && "Invalid id!");
 	// Forwards to message handler of generator so that messages are
 	// handled during long-running tests.
 	struct Tester : MessageHandler {
@@ -677,7 +686,7 @@ bool PrgDepGraph::NonHcfComponent::test(const Solver& generator, const LitVec& a
 	return ev.result != 0;
 }
 bool PrgDepGraph::NonHcfComponent::simplify(const Solver& s) const {
-	return comp_->simplify(s, *dep_, *prg_->solver(s.id()));
+	return !prg_->ok() || comp_->simplify(s, *dep_, *prg_->solver(s.id()));
 }
 /////////////////////////////////////////////////////////////////////////////////////////
 // class PrgDepGraph::NonHcfStats
@@ -844,6 +853,7 @@ uint32 ExtDepGraph::finalize(SharedContext& ctx) {
 	return comEdge_;
 }
 uint64 ExtDepGraph::attach(Solver& s, Constraint& p, uint64 genId) {
+	POTASSCO_REQUIRE(!s.hasConflict(), "can't attach to conflicting assignment");
 	uint32 count = static_cast<uint32>(genId >> 32);
 	uint32 edges = static_cast<uint32>(genId);
 	uint32 update= count == genCnt_ ? 0 : edges;
@@ -924,7 +934,7 @@ bool AcyclicityCheck::init(Solver& s) {
 	todo_.clear();
 	solver_ = &s;
 	genId_  = graph_->attach(s, *this, genId_);
-	return true;
+	return !s.hasConflict();
 }
 
 uint32 AcyclicityCheck::startSearch() {

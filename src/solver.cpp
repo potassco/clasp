@@ -1189,7 +1189,7 @@ void Solver::resolveToCore(LitVec& out) {
 	// resolve all-last uip
 	for (uint32 marked = 0, tPos = (uint32)trail.size();; r = &conflict_) {
 		for (LitVec::const_iterator it = r->begin(), end = r->end(); it != end; ++it) {
-			if (!seen(it->var())) {
+			if (!seen(it->var()) && level(it->var())) {
 				assert(level(it->var()) <= decisionLevel());
 				markSeen(it->var());
 				++marked;
@@ -1197,7 +1197,7 @@ void Solver::resolveToCore(LitVec& out) {
 		}
 		if (marked-- == 0) { break; }
 		// search for the last marked literal
-		while (!seen(trail[--tPos].var())) { ; }
+		while (!seen(trail[--tPos].var())) {}
 		Literal p = trail[tPos];
 		uint32 dl = level(p.var());
 		assert(dl);

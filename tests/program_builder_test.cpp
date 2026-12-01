@@ -452,6 +452,70 @@ TEST_CASE("Logic program", "[asp]") {
 		REQUIRE(lp.endProgram());
 		REQUIRE((lp.getAtom(a)->deps_end() - lp.getAtom(a)->deps_begin()) == 2);
 	}
+	SECTION("testDepBodyBug-134") {
+		lpAdd(lp.start(ctx),
+			"{a}.\n"
+			"b :- not d.\n"
+			"e :- b, not a."
+			"g :- f, e.\n"
+			"{e} :- g.\n"
+			"h :- not e.\n"
+			"f :- not h.\n"
+			);
+		REQUIRE(lp.endProgram());
+		Atom_t x = lp.getRootId(7);
+		REQUIRE(lp.getAtom(x)->relevant());
+		REQUIRE(lp.getAtom(x)->supports() == 1);
+	}
+
+	SECTION("testDepBodyBugWeight-134") {
+		lpAdd(lp.start(ctx),
+			"{a;i}.\n"
+			"b :- not d.\n"
+			"e :- b, not a."
+			"g :- 2 {f, e, i}.\n"
+			"{e} :- g.\n"
+			"h :- not e.\n"
+			"f :- not h.\n"
+			);
+		REQUIRE(lp.endProgram());
+		Atom_t x = lp.getRootId(7);
+		REQUIRE(lp.getAtom(x)->relevant());
+		REQUIRE(lp.getAtom(x)->supports() == 1);
+		const PrgBody* supp = lp.getBody(lp.getAtom(x)->supps_begin()->node());
+		REQUIRE(supp->hasWeights());
+		REQUIRE(supp->size() == 2);
+		REQUIRE(supp->bound() == 2);
+		REQUIRE(supp->weight(0) + supp->weight(1) == 3);
+		REQUIRE(std::find(supp->goals_begin(), supp->goals_end(), posLit(e)) != supp->goals_end());
+	}
+
+	SECTION("testMergeValueBug-139") {
+		lpAdd(lp.start(ctx),
+			"x_4.\n"
+			"{x_6}.\n"
+			":- x_8."
+			"x_9 :- x_10.\n"
+			"{x_14;x_10}.\n"
+			"x_15 :- x_9, x_6.\n"
+			"x_9 :- x_15.\n"
+			":- x_7.\n"
+			"x_14.\n"
+			"x_20 :- not x_9.\n"
+			"x_19 :- not x_20.\n"
+			":- not x_19.\n"
+			"x_21 :- not x_18.\n"
+			"x_19 :- not x_21.\n"
+			":- x_17.\n"
+			);
+		REQUIRE(lp.endProgram());
+		CHECK(lp.getAtom(9)->value() != value_true);
+		CHECK(lp.getAtom(6)->relevant());
+		CHECK(lp.getAtom(15)->relevant());
+		CHECK_FALSE(ctx.master()->isTrue(lp.getAtom(6)->literal()));
+		CHECK_FALSE(ctx.master()->isTrue(lp.getAtom(15)->literal()));
+
+	}
 
 	SECTION("testAddUnknownAtomToMinimize") {
 		lpAdd(lp.start(ctx), "#minimize{a}.");

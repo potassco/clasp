@@ -590,7 +590,8 @@ bool DefaultUnfoundedCheck::assertAtom(Literal a, UfsType t) {
 	bool tainted = info_.tagged() || info_.aux();
 	bool noClause = solver_->isTrue(a) || strategy_ == no_reason || strategy_ == only_reason || (strategy_ == shared_reason && activeClause_.size() > 3 && !tainted);
 	if (noClause) {
-		if (!solver_->force(~a, this))  { return false; }
+		Antecedent r(strategy_ != no_reason ? this : static_cast<DefaultUnfoundedCheck*>(0));
+		if (!solver_->force(~a, r))  { return false; }
 		if (strategy_ == only_reason)   { reasons_[a.var()-1].assign(activeClause_.begin()+1, activeClause_.end()); }
 		else if (strategy_ != no_reason){ loopAtoms_.push_back(~a); }
 		return true;

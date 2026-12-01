@@ -449,7 +449,7 @@ bool PrgHead::simplifySupports(LogicProgram& prg, bool strong, uint32* numDiffSu
 				if      (!x->seen()) { *j++ = *it; x->setSeen(true); }
 				else if (!choices)   { continue; }
 				else                 {
-					for (n = supports_.begin(); n != it && n->node() != it->node(); ++n) {;}
+					for (n = supports_.begin(); n != it && (n->node() != it->node() || n->nodeType() != it->nodeType()) ; ++n) {;}
 					if (*it < *n)      { *n = *it; }
 					else               { continue; }
 				}
@@ -905,6 +905,14 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32* eqId) {
 			if (jw) { *jw++ = weight(uint32(it - lits)); }
 		}
 		else { // body contains aLit more than once
+			uint32 pos = UINT32_MAX;
+			if (!isEq) { // remove duplicate edge
+				if (!it->sign() && lits[(pos = findLit(prg, aLit))].sign()) { // keep positive dependencies
+					std::swap(lits[pos], *it);
+				}
+				if (todo.inBody(*it)) { todo.clearBody(*it); --todos;}
+				else                  { prg.getAtom(it->var())->removeDep(id(), !it->sign()); }
+			}
 			if (type() != Body_t::Normal) { // merge subgoal
 				if (!jw) {
 					SumData* sum = SumData::create(size(), this->bound(), this->sumW());
@@ -914,15 +922,13 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32* eqId) {
 					jw    = sum->weights + (it - lits);
 				}
 				else { w = weight(uint32(it - lits)); }
-				uint32 pos = findLit(prg, aLit);
+				if (pos == UINT32_MAX) {
+					pos = findLit(prg, aLit);
+				}
 				sumData()->weights[pos] += w;
 			}
 			else { // ignore if normal
 				--bound;
-				if (!isEq) { // remove edge
-					if (todo.inBody(*it)) { todo.clearBody(*it); --todos; }
-					else                  { prg.getAtom(it->var())->removeDep(id(), !it->sign()); }
-				}
 			}
 		}
 	}
@@ -1388,12 +1394,18 @@ bool PrgDisj::propagateAssigned(LogicProgram& prg, PrgHead* head, EdgeType t) {
 				head->removeSupport(PrgEdge::newEdge(*this, t));
 				std::copy(it+1, end(), const_cast<Var*>(it));
 				if (--data_ == 1) {
-					PrgAtom* last = prg.getAtom(*begin());
+					PrgAtom* last = prg.getRootAtom(*begin());
+					if (!last->relevant() || prg.isFact(last)) {
+						last = 0;
+					}
 					EdgeVec temp;
 					clearSupports(temp);
 					for (EdgeVec::const_iterator eIt = temp.begin(), eEnd = temp.end(); eIt != eEnd; ++eIt) {
 						prg.getBody(eIt->node())->removeHead(this, PrgEdge::Normal);
-						prg.getBody(eIt->node())->addHead(last, PrgEdge::Normal);
+						PrgBody* body = prg.getBody(prg.getEqBody(eIt->node()));
+						if (last && body->relevant()) {
+							body->addHead(last, PrgEdge::Normal);
+						}
 					}
 					detach(prg);
 				}
