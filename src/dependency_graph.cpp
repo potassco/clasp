@@ -685,12 +685,14 @@ void PrgDepGraph::NonHcfComponent::ComponentMap::addAtomConstraints(SharedContex
     for (const auto& m : atoms()) {
         cc1.add(m.up());
         if (m.disj()) {
-            cc2.start().add(~m.tp()).add(m.up()).add(m.hp()).end(); // [~tp v up v hp]
-            cc2.start().add(~m.hp()).add(m.tp()).end();             // [~hp v tp]
-            cc2.start().add(~m.hp()).add(~m.up()).end();            // [~hp v ~up]
+            cc2.start().add(~m.tp()).add(m.up()).add(m.hp()).end() && // [~tp v up v hp]
+                cc2.start().add(~m.hp()).add(m.tp()).end() &&         // [~hp v tp]
+                cc2.start().add(~m.hp()).add(~m.up()).end();          // [~hp v ~up]
         }
     }
-    cc1.end();
+    if (not comp.master()->hasConflict()) {
+        cc1.end();
+    }
 }
 
 // Adds constraints stemming from the given bodies to the component program.
@@ -702,7 +704,8 @@ void PrgDepGraph::NonHcfComponent::ComponentMap::addBodyConstraints(const Solver
     ClauseCreator cc(comp.master());
     cc.addDefaultFlags(ClauseCreator::clause_force_simplify);
     ClauseCreator dc(comp.master());
-    MapIt         j = mapping.begin() + numAtoms;
+    MapIt         j  = mapping.begin() + numAtoms;
+    auto          ok = not comp.master()->hasConflict();
     for (const auto& m : bodies()) {
         const BodyNode& body = dep.getBody(m.node);
         if (generator.isFalse(body.lit)) {
@@ -731,7 +734,7 @@ void PrgDepGraph::NonHcfComponent::ComponentMap::addBodyConstraints(const Solver
                 MapIt_c atMapped = findAtom(*hIt);
                 assert(atMapped != mapping.begin() + numAtoms);
                 cc.add(~atMapped->up());
-                cc.end();
+                ok = ok && cc.end();
             }
             else { // disjunctive head
                 for (auto dHead = ++hIt; *hIt; ++hIt) {
@@ -746,7 +749,7 @@ void PrgDepGraph::NonHcfComponent::ComponentMap::addBodyConstraints(const Solver
                             dc.add(atMapped->hp());
                         }
                     }
-                    dc.end();
+                    ok = ok && dc.end();
                 }
             }
         }
@@ -755,6 +758,7 @@ void PrgDepGraph::NonHcfComponent::ComponentMap::addBodyConstraints(const Solver
         }
     }
     truncateVec(mapping, j);
+    POTASSCO_ASSERT(ok == not comp.master()->hasConflict());
 }
 
 // Maps the generator assignment given in s to a list of tester assumptions.
@@ -870,7 +874,10 @@ void PrgDepGraph::NonHcfComponent::assumptionsFromAssignment(const Solver& s, Li
 }
 
 bool PrgDepGraph::NonHcfComponent::test(const Solver& generator, LitView assume, VarVec& unfoundedOut) const {
-    assert(generator.id() < prg_->concurrency() && "Invalid id!");
+    if (not prg_->ok()) {
+        return true;
+    }
+    assert(prg_->hasSolver(generator.id()) && "Invalid id!");
     // Forwards to message handler of generator so that messages are
     // handled during long-running tests.
     struct Tester : MessageHandler {
@@ -916,7 +923,7 @@ bool PrgDepGraph::NonHcfComponent::test(const Solver& generator, LitView assume,
     return ev.result() != 0;
 }
 bool PrgDepGraph::NonHcfComponent::simplify(const Solver& s) const {
-    return comp_->simplify(s, *dep_, *prg_->solver(s.id()));
+    return not prg_->ok() || comp_->simplify(s, *dep_, *prg_->solver(s.id()));
 }
 } // namespace Asp
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -977,6 +984,7 @@ auto ExtDepGraph::finalize(SharedContext& ctx) -> uint32_t {
     return comEdge_;
 }
 auto ExtDepGraph::attach(Solver& s, Constraint& p, uint64_t genId) -> uint64_t {
+    POTASSCO_CHECK_PRE(not s.hasConflict(), "can't attach to conflicting assignment");
     auto count = static_cast<uint32_t>(genId >> 32);
     auto edges = static_cast<uint32_t>(genId);
     POTASSCO_ASSERT(edges <= comEdge_);
@@ -1065,7 +1073,7 @@ bool AcyclicityCheck::init(Solver& s) {
     todo_.clear();
     solver_ = &s;
     genId_  = graph_->attach(s, *this, genId_);
-    return true;
+    return not s.hasConflict();
 }
 
 auto AcyclicityCheck::startSearch() -> uint32_t {

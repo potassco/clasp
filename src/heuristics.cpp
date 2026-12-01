@@ -513,21 +513,22 @@ void ClaspVmtf::newConstraint(const Solver& s, LitView lits, ConstraintType t) {
         const bool upAct = types_.contains(t);
         const auto mtf   = t == ConstraintType::conflict ? nMove_ : (nMove_ * static_cast<uint32_t>(upAct)) / 2;
         for (const auto& lit : lits) {
-            auto v         = lit.var();
-            score_[v].occ += 1 - (static_cast<int>(lit.sign()) << 1);
-            if (upAct) {
-                ++score_[v].activity(decay_);
-            }
-            if (mtf && (not nant_ || s.varInfo(v).nant())) {
-                if (size32(mtf_) < mtf) {
-                    mtf_.push_back(v);
-                    bk_lib::pushHeap(mtf_.begin(), mtf_.end(), comp);
+            if (auto v = lit.var(); v) {
+                score_[v].occ += 1 - (static_cast<int>(lit.sign()) << 1);
+                if (upAct) {
+                    ++score_[v].activity(decay_);
                 }
-                else if (comp(v, mtf_[0])) {
-                    assert(s.level(v) <= s.level(mtf_[0]));
-                    bk_lib::popHeap(mtf_.begin(), mtf_.end(), comp);
-                    mtf_.back() = v;
-                    bk_lib::pushHeap(mtf_.begin(), mtf_.end(), comp);
+                if (mtf && (not nant_ || s.varInfo(v).nant())) {
+                    if (size32(mtf_) < mtf) {
+                        mtf_.push_back(v);
+                        bk_lib::pushHeap(mtf_.begin(), mtf_.end(), comp);
+                    }
+                    else if (comp(v, mtf_[0])) {
+                        assert(s.level(v) <= s.level(mtf_[0]));
+                        bk_lib::popHeap(mtf_.begin(), mtf_.end(), comp);
+                        mtf_.back() = v;
+                        bk_lib::pushHeap(mtf_.begin(), mtf_.end(), comp);
+                    }
                 }
             }
         }

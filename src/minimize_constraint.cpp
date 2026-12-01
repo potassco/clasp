@@ -913,7 +913,7 @@ bool UncoreMinimize::simplify(Solver& s, bool) {
     return false;
 }
 void UncoreMinimize::reason(Solver& s, Literal p, LitVec& out) {
-    for (auto i = 1u, end = std::min(initRoot(s), s.level(p.var())); i <= end; ++i) {
+    for (auto i = 1u, end = s.level(p.var()); i <= end; ++i) {
         if (auto q = s.decision(i); q != p) {
             out.push_back(q);
         }

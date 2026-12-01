@@ -460,5 +460,29 @@ TEST_CASE("Disjunctive logic programs", "[asp][dlp]") {
             s.undoUntil(s.decisionLevel() - 1);
         }
     }
+    SECTION("testIssueSupport132") {
+        lpAdd(lp.start(ctx), "x_1.\n"
+                             "x_2 :- not x_4.\n"
+                             "x_4 :- x_5.\n"
+                             "x_6|x_5 :- x_1.\n"
+                             "{x_4;x_5} :- x_2.\n"
+                             "x_6 :- 13 {x_4=9,x_5=5}.\n"
+                             ":- x_2, not x_6.\n");
+        CHECK(lp.endProgram());
+        CHECK(lp.getRootId(4) == 5);
+        CHECK(lp.getAtom(5)->hasVar());
+        CHECK(lp.getAtom(6)->hasVar());
+    }
+
+    SECTION("testTesterUnsatIssue-133") {
+        lpAdd(lp.start(ctx, LogicProgram::AspOptions().noEq()), "x_1.\n"
+                                                                "x_3 :- not x_4.\n"
+                                                                "x_2 :- x_7, not x_3.\n"
+                                                                "x_6 :- not x_4.\n"
+                                                                "x_7 :- not x_6, x_2.\n"
+                                                                ":- not x_4, x_2.\n"
+                                                                "x_7|x_2 :- x_1.\n");
+        CHECK(lp.endProgram());
+    }
 }
 } // namespace Clasp::Test

@@ -275,6 +275,12 @@ TEST_CASE("Lookback heuristics", "[heuristic]") {
         lits.push_back(posLit(ctx.addVar(VarType::atom)));
         auto& s = ctx.startAddConstraints();
         ctx.endInit();
+        Literal con[3] = {negLit(1), posLit(2), ~ctx.stepLiteral()};
+        auto    nc     = LitView{};
+        SECTION("move") { nc = LitView{con, 2u}; }
+        SECTION("move with 0") { nc = LitView{con}; }
+        CAPTURE(nc);
+        heu->newConstraint(s, con, ConstraintType::conflict);
         REQUIRE(heu->select(s));
         s.propagate();
         REQUIRE(heu->select(s));

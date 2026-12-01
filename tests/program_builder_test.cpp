@@ -208,7 +208,7 @@ static auto getTheoryOutput(OutputTable::Theory& t, ValueView values,
 }
 
 TEST_CASE("Logic program", "[asp]") {
-    Var_t         a = 1, b = 2, c = 3, d = 4, f = 6;
+    Var_t         a = 1, b = 2, c = 3, d = 4, e = 5, f = 6;
     SharedContext ctx;
     LogicProgram  lp;
     SECTION("testIgnoreRules") {
@@ -535,6 +535,65 @@ TEST_CASE("Logic program", "[asp]") {
         REQUIRE(lp.getAtom(a)->deps().size() == 2u);
     }
 
+    SECTION("testDepBodyBug-134") {
+        auto g = 7u;
+        lpAdd(lp.start(ctx), "{a}.\n"
+                             "b :- not d.\n"
+                             "e :- b, not a."
+                             "g :- f, e.\n"
+                             "{e} :- g.\n"
+                             "h :- not e.\n"
+                             "f :- not h.\n");
+        REQUIRE(lp.endProgram());
+        auto x = lp.getRootId(g);
+        REQUIRE(lp.getAtom(x)->relevant());
+        REQUIRE(lp.getAtom(x)->numSupports() == 1);
+    }
+
+    SECTION("testDepBodyBugWeight-134") {
+        auto g = 7u;
+        lpAdd(lp.start(ctx), "{a;i}.\n"
+                             "b :- not d.\n"
+                             "e :- b, not a."
+                             "g :- 2 {f, e, i}.\n"
+                             "{e} :- g.\n"
+                             "h :- not e.\n"
+                             "f :- not h.\n");
+        REQUIRE(lp.endProgram());
+        auto x = lp.getRootId(g);
+        REQUIRE(lp.getAtom(x)->relevant());
+        REQUIRE(lp.getAtom(x)->numSupports() == 1);
+        const auto* supp = lp.getBody(lp.getAtom(x)->support().node());
+        REQUIRE(supp->hasWeights());
+        REQUIRE(supp->size() == 2);
+        REQUIRE(supp->bound() == 2);
+        REQUIRE(supp->weight(0) + supp->weight(1) == 3);
+        REQUIRE(contains(supp->goals(), posLit(e)));
+    }
+
+    SECTION("testMergeValueBug-139") {
+        lpAdd(lp.start(ctx), "x_4.\n"
+                             "{x_6}.\n"
+                             ":- x_8."
+                             "x_9 :- x_10.\n"
+                             "{x_14;x_10}.\n"
+                             "x_15 :- x_9, x_6.\n"
+                             "x_9 :- x_15.\n"
+                             ":- x_7.\n"
+                             "x_14.\n"
+                             "x_20 :- not x_9.\n"
+                             "x_19 :- not x_20.\n"
+                             ":- not x_19.\n"
+                             "x_21 :- not x_18.\n"
+                             "x_19 :- not x_21.\n"
+                             ":- x_17.\n");
+        REQUIRE(lp.endProgram());
+        CHECK(lp.getAtom(9)->value() != value_true);
+        CHECK(lp.getAtom(6)->relevant());
+        CHECK(lp.getAtom(15)->relevant());
+        CHECK_FALSE(ctx.master()->isTrue(lp.getAtom(6)->literal()));
+        CHECK_FALSE(ctx.master()->isTrue(lp.getAtom(15)->literal()));
+    }
     SECTION("testAddUnknownAtomToMinimize") {
         lpAdd(lp.start(ctx), "#minimize{a}.");
         REQUIRE((lp.endProgram() && ctx.endInit()));
@@ -817,7 +876,6 @@ TEST_CASE("Logic program", "[asp]") {
                              "f :- 3 {c=1, d=1, b=2}.\n"
                              "b :- a.\n");
 
-        Var_t e = d + 1;
         REQUIRE((lp.endProgram() && ctx.endInit()));
         REQUIRE(lp.getAtom(f)->eq());
         REQUIRE(lp.getAtom(f)->id() == e);
@@ -864,7 +922,7 @@ TEST_CASE("Logic program", "[asp]") {
     }
 
     SECTION("testExtLitsAreFrozen") {
-        Var_t e = 5, g = 7, h = 8, i = 9;
+        Var_t g = 7, h = 8, i = 9;
         lpAdd(lp.start(ctx), "{a, b, c, d, e, f, g}.\n"
                              " h :- 2 {b, c, d}.\n"
                              "i :- 2 {c=1, d=2, e=1}.\n"
@@ -1413,9 +1471,9 @@ TEST_CASE("Logic program", "[asp]") {
         lp.addProject(Potassco::toSpan(a));
         lp.addAtomOutput(a, "a");
         lp.addAtomOutput(c, "c");
-        auto e = Potassco::lit(5);
-        lp.addAssumption(Potassco::toSpan(e));
-        lp.addDomHeuristic(Potassco::atom(e), DomModType::init, 10, 1, {});
+        auto eLit = Potassco::lit(e);
+        lp.addAssumption(Potassco::toSpan(eLit));
+        lp.addDomHeuristic(e, DomModType::init, 10, 1, {});
         lp.addAcycEdge(1u, 2u, {});
         lp.addAcycEdge(2u, 1u, {});
         REQUIRE_FALSE(lp.supportsSmodels());

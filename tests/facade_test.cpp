@@ -412,6 +412,18 @@ TEST_CASE("Facade", "[facade]") {
         CHECK(out[0] == expect);
     }
 
+    SECTION("testEmptyUnsatCore-128") {
+        config.solve.numModels = 0;
+        config.asp.noEq();
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, "c :- not b.\n"
+                   "b :- c.\n"
+                   "#external a.\n");
+        REQUIRE(libclasp.solve().unsat());
+        auto core = libclasp.summary().unsatCore();
+        CHECK(core.empty());
+    }
+
     SECTION("testIssue81") {
         config.solve.numModels = 0;
         auto& asp              = libclasp.startAsp(config, true);
@@ -1377,6 +1389,25 @@ TEST_CASE("Facade", "[facade]") {
         CHECK(libclasp.solve().sat());
         CHECK(libclasp.summary().numEnum == 1);
         CHECK_FALSE(libclasp.summary().model()->isTrue(x1));
+    }
+    SECTION("testAcycSelfLoop") {
+        config.solve.numModels = 0;
+        config.satPre.type     = SatPreParams::sat_pre_ve_bce;
+        auto& asp              = libclasp.startAsp(config, false);
+        lpAdd(asp, "#edge(0,0).\n");
+        libclasp.prepare();
+        CHECK(libclasp.solve().unsat());
+    }
+    SECTION("testDlpDuplicateModel") {
+        config.solve.numModels = 0;
+        config.asp.noEq();
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, "x_5 :- x_3, x_4.\n"
+                   "x_6|x_7 :- not x_5.\n"
+                   "x_3.\n"
+                   "x_4.\n");
+        CHECK(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 1);
     }
 }
 

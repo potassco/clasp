@@ -1305,6 +1305,10 @@ void LogicProgram::addIntegrity(const Rule& r, const SRule& meta) {
 bool LogicProgram::assignValue(PrgAtom* a, Val_t v, PrgEdge reason) {
     if (a->eq()) {
         a = getRootAtom(a->id());
+        if (v == value_true && a->value() != value_true && reason != PrgEdge::noEdge() &&
+            not contains(a->supports(), reason)) {
+            v = value_weak_true;
+        }
     }
     auto old = a->value();
     if (old == value_weak_true && v != value_weak_true) {
@@ -1707,7 +1711,8 @@ auto LogicProgram::finalizeDisjunctions(Preprocessor& p, uint32_t numSccs) -> Sc
         ev.inc();
         head.clear();
         supports.clear();
-        Literal dx = d->inUpper() ? d->literal() : bot;
+        auto dx      = d->inUpper() ? d->literal() : bot;
+        auto ownsVar = d->hasVar() && ctx()->varInfo(d->var()).type() == VarType::atom;
         if (dx != bot) {
             for (auto aId : d->atoms()) {
                 PrgAtom* at = getAtom(aId);
@@ -1725,15 +1730,24 @@ auto LogicProgram::finalizeDisjunctions(Preprocessor& p, uint32_t numSccs) -> Sc
                     }
                 }
             }
-            for (auto edge : d->supports()) {
-                if (auto* b = getBody(edge.node()); b->relevant() && b->value() != value_false) {
-                    supports.push_back(b);
+            if (dx != bot) {
+                for (auto edge : d->supports()) {
+                    if (auto* b = getBody(edge.node()); b->relevant() && b->value() != value_false) {
+                        supports.push_back(b);
+                    }
                 }
+                dx = not supports.empty() ? dx : bot;
+            }
+        }
+        // disjunction has a variable but is not relevant - fix the value of the variable
+        if (ownsVar && dx == bot && ok()) {
+            if (not ctx()->addUnary(~d->literal())) {
+                setConflict();
             }
         }
         d->destroy();
         // create a shortcut for supports to avoid duplications during shifting
-        Literal supportLit = dx != bot ? getEqAtomLit(dx, supports, p, sccMap) : dx;
+        auto supportLit = dx != bot ? getEqAtomLit(dx, supports, p, sccMap) : dx;
         // create shifted rules and split disjunctions into non-hcf components
         RuleTransform shifter(tr);
         for (auto h : head) {
@@ -2543,11 +2557,11 @@ auto LogicProgram::mergeEqAtoms(PrgAtom* a, Id_t rootId) -> PrgAtom* {
     PrgAtom* root = getAtom(rootId = getRootId(rootId));
     auto     mv   = getMergeValue(a, root);
     POTASSCO_ASSERT(not a->eq() && not root->eq() && not a->frozen());
-    if (auto scc = a->scc(); a->hasScc()) {
-        root->setScc(scc);
-    }
     if (mv != a->value() && not assignValue(a, mv, PrgEdge::noEdge())) {
         return nullptr;
+    }
+    if (mv == value_true && (root->value() == value_free || root->value() == value_weak_true)) {
+        mv = value_weak_true;
     }
     if (mv != root->value() && not assignValue(root, mv, PrgEdge::noEdge())) {
         return nullptr;
@@ -2582,6 +2596,9 @@ auto LogicProgram::mergeEqBodies(PrgBody* b, Id_t rootId, bool hashEq, bool atom
         if (not root->mergeHeads(*this, *b, atomsAssigned, not hashEq)) {
             setConflict();
             return nullptr;
+        }
+        if (b->isFrozen()) {
+            root->markFrozen();
         }
         incEqs(VarType::body);
         b->setEq(rootId);

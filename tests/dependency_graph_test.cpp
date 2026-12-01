@@ -230,6 +230,13 @@ TEST_CASE("Acyclicity checking", "[asp][propagator]") {
         ctx.endInit();
         REQUIRE(ctx.master()->isFalse(x1));
     }
+    SECTION("test conflicting self loop") {
+        graph.addEdge(lit_true, 0, 0);
+        graph.finalize(ctx);
+        AcyclicityCheck check(&graph);
+        CHECK_FALSE(check.init(*ctx.master()));
+        CHECK(ctx.master()->hasConflict());
+    }
     SECTION("test Simple Loop") {
         auto x1 = posLit(ctx.addVar(VarType::atom));
         auto x2 = posLit(ctx.addVar(VarType::atom));
@@ -285,6 +292,18 @@ TEST_CASE("Acyclicity checking", "[asp][propagator]") {
         ctx.master()->assume(lp.getLiteral(1));
         ctx.master()->propagate();
         REQUIRE(ctx.master()->isFalse(lp.getLiteral(2)));
+    }
+
+    SECTION("test keep eq condition - 131") {
+        Asp::LogicProgram lp;
+        lpAdd(lp.start(ctx), "{x3}.\n"
+                             "x6 :- x3.\n"
+                             "x5 :- x6.\n"
+                             "x7 :- not x8.\n"
+                             ":- not x7."
+                             "#edge(0,0) : x3, not x8.\n");
+        REQUIRE(lp.endProgram());
+        REQUIRE((ctx.extGraph.get() && ctx.extGraph->nodes() == 1));
     }
 
     SECTION("test Incremental Only New") {

@@ -618,7 +618,7 @@ bool DefaultUnfoundedCheck::assertAtom(Literal a, UfsType t) {
     bool noClause    = solver_->isTrue(a) || strategy_ == no_reason || strategy_ == only_reason ||
                     (strategy_ == shared_reason && activeClause_.size() > 3 && not tainted);
     if (noClause) {
-        if (not solver_->force(~a, this)) {
+        if (not solver_->force(~a, Antecedent(strategy_ != no_reason ? this : nullptr))) {
             return false;
         }
         if (strategy_ == only_reason) {

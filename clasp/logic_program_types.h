@@ -622,6 +622,7 @@ public:
     //! Returns true if this body defines any head.
     [[nodiscard]] bool hasHeads() const { return not heads_.empty(); }
     [[nodiscard]] bool inRule() const { return hasHeads() || freeze_; }
+    [[nodiscard]] bool isFrozen() const { return freeze_ != 0u; }
 
     [[nodiscard]] auto heads() const -> EdgeSpan { return heads_.span(); }
     [[nodiscard]] auto goals() const -> GoalSpan { return {lits(), size()}; }

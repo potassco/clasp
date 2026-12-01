@@ -534,7 +534,7 @@ bool SatPreprocessor::preprocess(SharedContext& ctx, Options& opts) {
         doCleanUp();
     });
     // skip preprocessing if other constraints are UNSAT
-    if (not addUnits() || not s->propagate()) {
+    if (s->hasConflict() || not addUnits() || not s->propagate()) {
         return false;
     }
     if (ctx.preserveModels()) {

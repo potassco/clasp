@@ -542,7 +542,7 @@ bool PrgHead::simplifySupports(LogicProgram& prg, bool strong, uint32_t* numDiff
                 }
                 else {
                     auto* other = start ? start : supports_.data();
-                    for (; other->node() != s.node(); ++other) {}
+                    for (; other->node() != s.node() || other->nodeType() != s.nodeType(); ++other) {}
                     if (s >= *other) {
                         return true;
                     }
@@ -1036,7 +1036,20 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32_t* eqId) {
                 *jw++ = weight(static_cast<uint32_t>(it - lits));
             }
         }
-        else {                                // body contains aLit more than once
+        else { // body contains aLit more than once
+            auto eqPos = (not isEq && not it->sign()) || type() != BodyType::normal ? findLit(prg, aLit) : id_max;
+            if (not isEq) {                                 // remove duplicate edge
+                if (not it->sign() && lits[eqPos].sign()) { // keep positive dependencies
+                    std::swap(lits[eqPos], *it);
+                }
+                if (todo.inBody(*it)) {
+                    todo.clearBody(*it);
+                    --todos;
+                }
+                else {
+                    prg.getAtom(it->var())->removeDep(id(), not it->sign());
+                }
+            }
             if (type() != BodyType::normal) { // merge subgoal
                 Weight_t w = 1;
                 if (not jw) {
@@ -1049,20 +1062,11 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32_t* eqId) {
                 else {
                     w = weight(static_cast<uint32_t>(it - lits));
                 }
-                uint32_t pos             = findLit(prg, aLit);
-                sumData()->weights[pos] += w;
+                assert(eqPos < static_cast<uint32_t>(it - lits));
+                sumData()->weights[eqPos] += w;
             }
             else { // ignore if normal
                 --bound;
-                if (not isEq) { // remove edge
-                    if (todo.inBody(*it)) {
-                        todo.clearBody(*it);
-                        --todos;
-                    }
-                    else {
-                        prg.getAtom(it->var())->removeDep(id(), not it->sign());
-                    }
-                }
             }
         }
     }
@@ -1536,8 +1540,12 @@ bool PrgDisj::propagateAssigned(const LogicProgram& prg, PrgHead* head, EdgeType
         if (head->value() == value_false && removeFirst(std::span{atoms_, size()}, head->id())) {
             head->removeSupport(PrgEdge::newEdge(*this, t));
             if (--data_ == 1u) {
-                for (PrgAtom* last = prg.getAtom(atoms_[0]); auto e : supports()) {
-                    prg.getBody(e.node())->addHead(last, PrgEdge::normal);
+                if (auto* last = prg.getRootAtom(atoms_[0]); last->relevant() && not last->isFact()) {
+                    for (auto e : supports()) {
+                        if (auto* rb = prg.getRootBody(e.node()); rb->relevant()) {
+                            rb->addHead(last, PrgEdge::normal);
+                        }
+                    }
                 }
                 drop = true;
             }
