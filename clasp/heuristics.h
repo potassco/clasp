@@ -36,6 +36,12 @@ namespace Clasp {
 //! Computes a moms-like score for var v.
 auto momsScore(const Solver& s, Var_t v) -> uint32_t;
 
+template <std::unsigned_integral T>
+constexpr auto maxShift() -> T {
+    return static_cast<T>((sizeof(T) * CHAR_BIT) - 1u);
+}
+static_assert(maxShift<uint32_t>() == 31u);
+
 //! A variant of the BerkMin decision heuristic from the BerkMin Sat-Solver.
 /*!
  * \ingroup heuristic
@@ -87,14 +93,14 @@ private:
         }
         void incOcc(bool sign) { occ += 1 - (2 * static_cast<int>(sign)); }
         auto decay(uint32_t gd, bool h) -> uint32_t {
-            if (uint32_t x = (gd - dec)) {
-                // NOTE: shifts might overflow, i.e.
-                // activity is actually shifted by x%32.
-                // We deliberately ignore this "logical inaccuracy"
-                // and treat it as random noise ;)
-                act >>= x;
+            if (auto x = gd - dec; x) {
+                // Restrict decay to maximum shift width (act is promoted to int32) and
+                // treat everything larger than that as a "random bump".
+                const auto shift = x & maxShift<uint32_t>();
+                //
+                occ  /= (1 << (shift * static_cast<unsigned>(h)));
+                act >>= shift;
                 dec   = static_cast<uint16_t>(gd);
-                occ  /= (1 << (x * static_cast<unsigned>(h)));
             }
             return act;
         }
@@ -190,8 +196,8 @@ private:
     struct VarInfo {
         [[nodiscard]] bool inList() const { return prev != next; }
         auto               activity(uint32_t globalDecay) -> uint32_t& {
-            if (uint32_t x = globalDecay - decay; x) {
-                act   >>= (x << 1u);
+            if (auto x = globalDecay - decay; x) {
+                act   >>= (x << 1u) & maxShift<uint32_t>();
                 decay   = globalDecay;
             }
             return act;
