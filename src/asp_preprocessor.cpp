@@ -487,7 +487,10 @@ ValueRep Preprocessor::simplifyBody(PrgBody* b, bool reclass, VarVec& supported)
 ValueRep Preprocessor::simplifyHead(PrgHead* h, bool more) {
 	if (!h->hasVar() || !h->relevant()) {
 		// unsupported or eq
-		h->clearLiteral(false);
+		POTASSCO_ASSERT(!h->hasVar() || h->eq() || !h->isAtom());
+		if (h->hasVar() && (more || prg_->ctx()->varInfo(h->var()).type() != Var_t::Atom)) {
+			h->clearLiteral(false);
+		}
 		h->markRemoved();
 		h->clearSupports();
 		h->setInUpper(false);
