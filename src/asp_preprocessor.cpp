@@ -551,7 +551,9 @@ auto Preprocessor::simplifyBody(PrgBody* b, bool reclass, VarVec& supported) -> 
 auto Preprocessor::simplifyHead(PrgHead* h, bool reclassify) -> Val_t {
     if (not h->hasVar() || not h->relevant()) {
         // unsupported or eq
-        h->clearLiteral(false);
+        if (h->hasVar() && (reclassify || prg_->ctx()->varInfo(h->var()).type() != VarType::atom)) {
+            h->clearLiteral(false);
+        }
         h->markRemoved();
         h->clearSupports();
         h->setInUpper(false);

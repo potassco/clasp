@@ -1409,6 +1409,32 @@ TEST_CASE("Facade", "[facade]") {
         CHECK(libclasp.solve().sat());
         CHECK(libclasp.summary().numEnum == 1);
     }
+
+    SECTION("testTwoSupportsBothFalseDlp") {
+        config.solve.numModels = 0;
+        config.asp.iterations(1).backpropagate();
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, "{a;b}.\n"
+                   "c|d :- a.\n"
+                   "c|d :- b.\n"
+                   ":- a, not e.\n"
+                   ":- b, not e.\n");
+        CHECK(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 1);
+    }
+
+    SECTION("testTwoSupportsButDroppedDlp") {
+        config.solve.numModels = 0;
+        config.asp.iterations(1);
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, "{a;b}.\n"
+                   "c|d :- a.\n"
+                   "c|d :- b.\n"
+                   "c :- not e.\n"
+                   ":- a, b.\n");
+        CHECK(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 3);
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {
