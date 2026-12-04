@@ -1780,9 +1780,12 @@ TEST_CASE("Facade mt", "[facade][mt]") {
     struct ModelHandler : EventHandler {
         ModelHandler(const char* n, std::string& l, bool r = true) : name(n), log(&l), ret(r) {}
 
-        bool onModel(const Solver&, const Model&) override {
+        bool onModel(const Solver&, const Model& m) override {
             if (modEvent) {
                 modEvent->fire();
+            }
+            if (delay) {
+                mt::this_thread::sleep_for(std::chrono::milliseconds(m.num < 500 ? m.num : 500u));
             }
             log->append(not log->empty(), ' ').append(name);
             return ret;
@@ -1820,6 +1823,7 @@ TEST_CASE("Facade mt", "[facade][mt]") {
         EventVar*    finEvent{nullptr};
         EventVar*    modEvent{nullptr};
         bool         ret;
+        bool         delay{false};
     };
 
     ClaspConfig config;
@@ -2001,7 +2005,7 @@ TEST_CASE("Facade mt", "[facade][mt]") {
         config.solve.numModels         = 0;
         config.solve.algorithm.threads = GENERATE(1u, 4u);
         CAPTURE(config.solve.algorithm.threads);
-        lpAdd(libclasp.startAsp(config, true), "{x1;x2;x3;x4;x5;x6;x7;x8;x9;x10;x11;x12}.");
+        lpAdd(libclasp.startAsp(config, true), "{x1;x2;x3;x4;x5;x6;x7;x8;x9;x10;x11;x12;x13;x14;x15;x16}.");
         libclasp.prepare();
         EventVar     onFinished;
         std::string  log;
@@ -2009,13 +2013,14 @@ TEST_CASE("Facade mt", "[facade][mt]") {
         eh.finEvent = &onFinished;
         auto mode   = GENERATE(SolveMode::async_yield, SolveMode::async);
         CAPTURE(mode);
-        auto it = libclasp.solve(mode, {}, &eh);
+        eh.delay = mode == SolveMode::async;
+        auto it  = libclasp.solve(mode, {}, &eh);
         if (mode == SolveMode::async_yield) {
             REQUIRE(it.model());
         }
         REQUIRE(it.interrupt());
         REQUIRE(it.interrupted());
-        REQUIRE(onFinished.waitFor(std::chrono::milliseconds(1000)));
+        REQUIRE(onFinished.waitFor(mt::toMillis(0.1)));
         REQUIRE_FALSE(libclasp.solving());
         REQUIRE(libclasp.result().interrupted());
         CAPTURE(log);
@@ -2038,7 +2043,7 @@ TEST_CASE("Facade mt", "[facade][mt]") {
         // interrupt without acquiring the model - shall resume the solving thread
         REQUIRE(it.interrupt());
         REQUIRE(it.interrupted());
-        REQUIRE(onFinish.waitFor(std::chrono::milliseconds(1000)));
+        REQUIRE(onFinish.waitFor(toMillis(0.1)));
     }
 
     SECTION("testAsyncResultDtorCancelsOp") {

@@ -41,6 +41,7 @@ constexpr auto toMillis(double seconds) -> std::chrono::milliseconds {
 }
 
 namespace this_thread {
+using std::this_thread::sleep_for;
 using std::this_thread::yield;
-}
+} // namespace this_thread
 } // namespace Clasp::mt
