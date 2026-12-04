@@ -1452,6 +1452,12 @@ TEST_CASE("Logic program", "[asp]") {
             lp.addShowTerm(lp.newShowTerm("Hallo"sv), {});
             REQUIRE_FALSE(lp.supportsSmodels());
         }
+        SECTION("add new term with id") {
+            auto id = lp.newShowTerm("Hallo"sv, 2u);
+            REQUIRE(id == 2u);
+            REQUIRE(lp.getShowTerm(id).name() == "Hallo"sv);
+            REQUIRE_THROWS_AS(lp.getShowTerm(1), std::logic_error);
+        }
     }
     SECTION("testDisposeBug") {
         lp.start(ctx);

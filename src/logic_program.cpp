@@ -380,12 +380,14 @@ public:
     void detach() {
         if (auto lp = std::exchange(prg_, nullptr)) {
             for (auto* term : terms_) {
-                for (auto it = term->condition.begin(), end = term->condition.end(); it != end;) {
-                    for (auto n = *it++; n--; ++it) {
-                        auto neg = signId(*it);
-                        auto lit = lp->getLiteral(*it);
-                        *it      = neg ? lit.flag().rep() : lit.unflag().rep();
-                        POTASSCO_ASSERT(lit.flagged() == neg);
+                if (term) {
+                    for (auto it = term->condition.begin(), end = term->condition.end(); it != end;) {
+                        for (auto n = *it++; n--; ++it) {
+                            auto neg = signId(*it);
+                            auto lit = lp->getLiteral(*it);
+                            *it      = neg ? lit.flag().rep() : lit.unflag().rep();
+                            POTASSCO_ASSERT(lit.flagged() == neg);
+                        }
                     }
                 }
             }
