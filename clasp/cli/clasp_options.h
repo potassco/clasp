@@ -261,6 +261,7 @@ private:
     OptionsPtr    opts_;
     ParseContext* parseCtx_;
     std::string   config_[2];
+    std::string   solverOpts_;
     bool          validate_;
 };
 //! Validates the given solver configuration and returns an error string if invalid.

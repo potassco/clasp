@@ -20,6 +20,7 @@ clasp 4.0.0:
     * Added option `--short-simp-mode` for configuring basic short clause preprocessing.
     * Added option `--no-acyc-check` for disabling acyclicity checking in programs with #edge-directives.
     * Added option `--remove-watches` for configuring (lazy) watch removal.
+    * Added option `--solver` for passing solver-specific options via command-line.
     * Added `--partial-check=no` for disabling all partial checks. For now, the old `--partial-check=0`,
       which runs partial checks only after ufs conflicts, is still supported.
     * Removed `query` from list of values for `--enum-mode` option and added optional second argument to modes

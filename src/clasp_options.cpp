@@ -520,7 +520,8 @@ enum OptionKey {
 #undef GRP
     option_category_solve_end,
     detail_num_options = option_category_solve_end,
-    meta_tester        = detail_num_options
+    meta_tester        = detail_num_options,
+    meta_solver
 };
 #if CLASP_HAS_THREADS
 #define MANY_DESC "        many  : Use default portfolio to configure solver(s)\n"
@@ -565,17 +566,20 @@ template <OptName O>
 consteval auto operator""_opt() -> Potassco::ProgramOptions::Str {
     return Potassco::ProgramOptions::Str{O.buf};
 }
-Name2Id g_index[detail_num_options + 1] = {{"configuration", meta_config},
+Name2Id g_index[] = {
+    {"configuration", meta_config},
 #define OPTION(k, e, ...) {#k, opt_##k},
 #define CLASP_ALL_GROUPS
 #include <clasp/cli/clasp_cli_options.inl>
 
-                                           {"tester", meta_tester}};
-[[maybe_unused]] bool g_init_index = (std::sort(g_index, g_index + detail_num_options + 1), true);
+    {"tester", meta_tester},
+    {"solver", meta_solver},
+};
+[[maybe_unused]] bool g_init_index = (std::sort(std::begin(g_index), std::end(g_index)), true);
 } // namespace
 /// \cond
 // Valid option keys.
-static_assert(detail_num_options + 1 <= 255, "too many options");
+static_assert(std::size(g_index) <= 255, "too many options");
 static constexpr bool isOption(int k) { return k >= option_category_nodes_end && k < detail_num_options; }
 static constexpr bool isGlobalOption(int k) {
     return k >= option_category_global_begin && k < option_category_global_end;
@@ -615,7 +619,7 @@ static constexpr auto active(const ClaspConfig* config, uint8_t mode) -> const B
     return active(const_cast<ClaspConfig*>(config), mode);
 }
 static constexpr auto findOption(std::string_view needle, bool prefix) -> int16_t {
-    const auto* end = g_index + detail_num_options + 1;
+    const auto* end = std::end(g_index);
     const auto* it  = std::lower_bound(const_cast<const Name2Id*>(g_index), end, needle);
     auto        ret = -1;
     if (auto eqLen = needle.length() == it->name.length();
@@ -893,8 +897,8 @@ ClaspCliConfig::ClaspCliConfig() : parseCtx_(nullptr), validate_(false) {
 }
 ClaspCliConfig::~ClaspCliConfig() = default;
 void ClaspCliConfig::reset() {
-    config_[0] = config_[1] = "";
-    validate_               = false;
+    config_[0] = config_[1] = solverOpts_ = "";
+    validate_                             = false;
     ClaspConfig::reset();
 }
 void ClaspCliConfig::prepare(SharedContext& ctx) {
@@ -937,7 +941,17 @@ void ClaspCliConfig::createOptions() {
 #include <clasp/cli/clasp_cli_options.inl>
 
     opts_->addOptions()("tester", createOption(meta_tester).arg("<options>"), "Pass (quoted) string of %A to tester");
+    opts_->addOptions()("solver", createOption(meta_solver).arg("<n>,<options>").composing(),
+                        "Pass options to solver (thread) <n>\n"
+                        "      Options in <options> must be in long-format and passed in quotes\n"
+                        "      if more than one option is given.\n"
+                        "      <options> may start with a named base configuration (e.g. frumpy).\n"
+                        "      Multiple occurrences of `--solver` are merged, but resulting options\n"
+                        "      and base configurations must be unique for a particular <n>.\n"
+                        "      Options given via `--solver` override other command-line options\n"
+                        "      and options from the base/portfolio configuration.");
 }
+
 void ClaspCliConfig::addOptions(OptionContext& root) {
     createOptions();
     using namespace Potassco::ProgramOptions;
@@ -948,8 +962,10 @@ void ClaspCliConfig::addOptions(OptionContext& root) {
     };
 
     auto grp = MAKE_GROUP("Config");
+    auto end = size32(*opts_) - 2u;
     grp.addOption(opts_->operator[](0));
-    grp.addOption(opts_->operator[](opts_->size() - 1));
+    grp.addOption(opts_->operator[](end));
+    grp.addOption(opts_->operator[](end + 1));
     addOpts(grp, irange<uint32_t>(option_category_global_begin, option_category_global_end));
     root.add(std::move(grp));
     grp = MAKE_GROUP("Context", desc_level_e1);
@@ -957,7 +973,7 @@ void ClaspCliConfig::addOptions(OptionContext& root) {
     grp = MAKE_GROUP("ASP", desc_level_e1);
     root.add(std::move(addOpts(grp, irange<uint32_t>(option_category_asp_begin, option_category_asp_end))));
     grp = MAKE_GROUP("Solving", desc_level_default);
-    root.add(std::move(addOpts(grp, irange<uint32_t>(option_category_asp_end, toU32(opts_->size()) - 1))));
+    root.add(std::move(addOpts(grp, irange<uint32_t>(option_category_asp_end, end))));
     grp = MAKE_GROUP("Search", desc_level_e1);
     addOpts(grp, irange<uint32_t>(option_category_global_end, opt_no_lookback));
     addOpts(grp, irange<uint32_t>(option_category_solver_end, opt_restarts));
@@ -1246,7 +1262,9 @@ bool ClaspCliConfig::setCliOption(std::string_view name, int option, std::string
     uint8_t  mode = parseCtx_ ? parseCtx_->mode : 0;
     uint32_t sId  = parseCtx_ ? parseCtx_->sId : 0;
     int      ret  = isOption(option) ? setOption(option, mode, sId, value) : setAppOpt(option, mode, value);
-    CLASP_CONFIG_CHECK(ret != -1, "unexpected option '%" PRIsv "' in command-line", PRI_SV(name));
+    if (ret == -1) {
+        throw Potassco::ProgramOptions::UnknownOption(parseCtx_ ? parseCtx_->name() : "command-line", name);
+    }
     return ret > 0;
 }
 int ClaspCliConfig::setAppOpt(int o, uint8_t mode, std::string_view value) {
@@ -1269,6 +1287,44 @@ int ClaspCliConfig::setAppOpt(int o, uint8_t mode, std::string_view value) {
         ParsedOpts ex;
         bool       ret = setConfig("<tester>", value, mode_tester | mode_meta, 0, ParsedOpts(), &ex);
         return ret && finalizeAppConfig(mode_tester, finalizeParsed(mode_tester, ex, ex), ProblemType::asp, true);
+    }
+    if (o == meta_solver && not isTester(mode)) {
+        auto sId  = SolveOptions::supportedSolvers();
+        auto opts = std::string_view{};
+        if (auto args = Potassco::ArgString(value);
+            args.get(sId, opts) && sId < SolveOptions::supportedSolvers() && not contains(opts, '\a')) {
+            auto key = "\a--solver="s;
+            Potassco::toChars(key, sId);
+            auto config = not opts.starts_with("--") ? opts.substr(0, opts.find(',')) : ""sv;
+            opts.remove_prefix(config.size());
+            opts.remove_prefix(not config.empty() && opts.starts_with(",--"sv));
+            if ((opts.starts_with("--") && opts.size() > 2) || (opts.empty() && not config.empty())) {
+                static constexpr auto sep = "\0/"sv;
+                key.append(sep); // ensure full key match
+                if (auto pos = solverOpts_.find(key); pos == std::string::npos) {
+                    solverOpts_.append(key).append(config).append(sep).append(opts).append(1, '\0');
+                }
+                else {
+                    pos += key.length();
+                    if (auto current = std::string_view{solverOpts_}.substr(pos); config.empty()) {
+                        config = current.substr(0, current.find('\0'));
+                    }
+                    else if (current[0] == '\0') {
+                        solverOpts_.insert(pos, config);
+                    }
+                    else {
+                        CLASP_CONFIG_CHECK(current.starts_with(config),
+                                           "In context '%s': at most one base config allowed", key.c_str() + 1);
+                    }
+                    if (not opts.empty()) {
+                        solverOpts_.insert(solverOpts_.find('\0', pos + config.length() + 1),
+                                           key.assign(1, ' ').append(opts));
+                    }
+                }
+                value = {};
+            }
+        }
+        return value.empty();
     }
     return -1; // invalid option
 }
@@ -1297,7 +1353,7 @@ bool ClaspCliConfig::setConfig(const ConfigIter& config, uint8_t mode, uint32_t 
                                ParsedOpts* out) {
     if (*config.base()) {
         ConfigKey baseK = config_default;
-        CLASP_CONFIG_CHECK(ok(Potassco::stringTo(config.base(), baseK)), "%s: '%s': Invalid base config!",
+        CLASP_CONFIG_CHECK(ok(Potassco::stringTo(config.base(), baseK)), "In context '%s': '%s': Invalid base config!",
                            config.name(), config.base());
         if (ConfigIter base = getConfig(baseK);
             not setConfig(base.name(), base.args(), mode | mode_solver, sId, exclude, out)) {
@@ -1404,6 +1460,23 @@ bool ClaspCliConfig::finalizeAppConfig(uint8_t mode, const ParsedOpts& parsed, P
                            err);
         conf.next();
         mode |= mode_solver;
+    }
+    if (not isTester(mode) && not solverOpts_.empty()) {
+        mode |= mode_solver;
+        for (conf = ConfigIter{solverOpts_.c_str()}; conf.valid(); conf.next()) {
+            auto sId    = UINT32_MAX;
+            std::ignore = Potassco::stringTo(std::string_view{conf.name()}.substr(9u), sId);
+            POTASSCO_ASSERT(sId < SolveOptions::supportedSolvers(), "invalid config");
+            for (auto i = config->numSolver(); sId >= i; ++i) {
+                (config->addSolver(i) = defSolver).setId(i);
+                config->addSearch(i) = defSearch;
+            }
+            if (not setConfig(conf, mode, sId, {}, nullptr)) {
+                return false;
+            }
+            CLASP_CONFIG_CHECK((err = Clasp::Cli::validate(config->solver(sId), config->search(sId))) == nullptr,
+                               "In context '%s': %s", conf.name(), err);
+        }
     }
     config->hasConfig = 1;
     return true;

@@ -1002,8 +1002,9 @@ TEST_CASE_METHOD(OptionTest, "Cli options", "[cli]") {
         ctx.add(ignore);
         config.addOptions(ctx);
         const auto& cfgGrp = ctx.group("Clasp.Config Options");
-        REQUIRE(cfgGrp.size() == 5);
+        REQUIRE(cfgGrp.size() == 6);
         REQUIRE(cfgGrp.find("tester"));
+        REQUIRE(cfgGrp.find("solver"));
         REQUIRE(cfgGrp.find('s'));
         REQUIRE(ctx.option("config", OptionContext::find_prefix).assign("frumpy"));
         REQUIRE(config.getValue("configuration") == "frumpy");
@@ -1133,6 +1134,8 @@ TEST_CASE_METHOD(OptionTest, "Cli options", "[cli]") {
 
         REQUIRE_THROWS_AS(config.getValue("enum"), std::logic_error);
         REQUIRE_THROWS_AS(config.getValue("tester.solve.opt_mode"), std::logic_error);
+
+        REQUIRE_THROWS_AS(config.setValue("solver", "1,--heu=domain"), std::logic_error);
     }
     SECTION("test set value") {
         auto k = config.getKey(ClaspCliConfig::key_root, "configuration");
@@ -1271,6 +1274,93 @@ TEST_CASE_METHOD(OptionTest, "Cli options", "[cli]") {
     SECTION("test ambiguous option") {
         const char* argv[] = {"--del=no"};
         REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::AmbiguousOption);
+    }
+
+    SECTION("test solver cli option") {
+        SECTION("missing id") {
+            const char* argv[] = {"--solver=--heu=domain"};
+            REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::ValueError);
+        }
+        SECTION("invalid id") {
+            const char* argv[] = {"--solver=99,--heu=domain"};
+            REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::ValueError);
+        }
+#if CLASP_HAS_THREADS
+        SECTION("missing value") {
+            const char* argv[] = {"--solver=1"};
+            REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::ValueError);
+        }
+        SECTION("invalid base") {
+            const char* argv[] = {"--solver=1,grizzly"};
+            REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::Error);
+        }
+        SECTION("invalid option") {
+            const char* argv[] = {"--solver=1,-r"};
+            REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::Error);
+        }
+        SECTION("unknown option") {
+            const char* argv[] = {"--solver=1,--foo=bar"};
+            REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::UnknownOption);
+        }
+        SECTION("invalid tester option") {
+            const char* argv[] = {"--solver=1,--tester=--heu=domain"};
+            REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::UnknownOption);
+        }
+        SECTION("invalid config option") {
+            const char* argv[] = {"--solver=1,--config=frumpy"};
+            REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::UnknownOption);
+        }
+        SECTION("invalid self referential") {
+            const char* argv[] = {"--solver=2,--solver=1", "--solver=1,--heu=Vmtf"};
+            REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::UnknownOption);
+        }
+        SECTION("check prefix") {
+            const char* argv[] = {"--solver=11,--heu=berkmin", "--solver=1,--heu=Vmtf"};
+            REQUIRE_NOTHROW(config.setConfig(argv, ProblemType::asp));
+            REQUIRE(config.numSolver() == 12);
+            REQUIRE(config.solver(11).heuId == HeuristicType::berkmin);
+            REQUIRE(config.solver(1).heuId == HeuristicType::vmtf);
+        }
+        SECTION("option overrides global") {
+            const char* argv[] = {"--heu=vmtf", "--solver=2,--heu=domain"};
+            REQUIRE_NOTHROW(config.setConfig(argv, ProblemType::asp));
+            REQUIRE(config.numSolver() == 3);
+            REQUIRE(config.solver(0).heuId == HeuristicType::vmtf);
+            REQUIRE(config.solver(1).heuId == HeuristicType::vmtf);
+            REQUIRE(config.solver(1).id == 1);
+            REQUIRE(config.solver(2).heuId == HeuristicType::domain);
+            REQUIRE(config.solver(2).id == 2);
+        }
+        SECTION("base config") {
+            const char* argv[] = {"--solver=1,frumpy,--restarts=x,200,2"};
+            REQUIRE_NOTHROW(config.setConfig(argv, ProblemType::asp));
+            REQUIRE(config.solver(1).heuId == HeuristicType::berkmin);
+            REQUIRE(static_cast<const ScheduleStrategy&>(config.search(1).restart.rsSched) ==
+                    ScheduleStrategy::geom(200, 2.0));
+        }
+        SECTION("multiple occurrences") {
+            SECTION("same option") {
+                const char* argv[] = {"--solver=2,--heu=vmtf", "--solver=2,--heu=domain"};
+                REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::ValueError);
+            }
+            SECTION("base config") {
+                const char* argv[] = {"--solver=1,trendy", "--solver=1,handy"};
+                REQUIRE_THROWS_AS(config.setConfig(argv, ProblemType::asp), Potassco::ProgramOptions::Error);
+            }
+            SECTION("different option") {
+                const char* argv[] = {"--solver=2,--heu=vmtf", "--solver=2,--sign-def=neg"};
+                REQUIRE_NOTHROW(config.setConfig(argv, ProblemType::asp));
+                REQUIRE(config.solver(2).heuId == HeuristicType::vmtf);
+                REQUIRE(config.solver(2).signDef == SolverStrategies::sign_neg);
+            }
+            SECTION("same base config") {
+                const char* argv[] = {"--solver=2,frumpy,--heu=vmtf", "--solver=2,frumpy,--sign-def=neg"};
+                REQUIRE_NOTHROW(config.setConfig(argv, ProblemType::asp));
+                REQUIRE(config.solver(2).heuId == HeuristicType::vmtf);
+                REQUIRE(config.solver(2).signDef == SolverStrategies::sign_neg);
+            }
+        }
+#endif
     }
 
     SECTION("test string interface") {
