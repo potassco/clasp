@@ -1435,6 +1435,60 @@ TEST_CASE("Facade", "[facade]") {
         CHECK(libclasp.solve().sat());
         CHECK(libclasp.summary().numEnum == 3);
     }
+
+    SECTION("testInputAtomsMustNotBeUsedAsAux") {
+        config.solve.numModels = 0;
+        auto& asp              = libclasp.startAsp(config, false);
+        auto  base             = std::string("x_1|x_3 :- 1 {not x_1, not x_3}.\n");
+        base.append("#heuristic x_3 : not x_4. [0@2, init]\n");
+        SECTION("fromAssumption") {
+            lpAdd(asp, base.append("#assume{not x_5}.\n").c_str());
+            asp.endProgram();
+            REQUIRE(asp.validAtom(3));
+            REQUIRE(asp.validAtom(4));
+            REQUIRE(asp.validAtom(5));
+            CHECK(asp.startAuxAtom() == 6);
+            CHECK(libclasp.solve().sat());
+            CHECK(libclasp.summary().numEnum == 2);
+        }
+        SECTION("fromShow") {
+            lpAdd(asp, base.append("#output x : x_5, x_5.\n").c_str());
+            asp.endProgram();
+            auto lit5 = asp.getLiteral(5);
+            REQUIRE(asp.validAtom(3));
+            REQUIRE(asp.validAtom(4));
+            REQUIRE(asp.validAtom(5));
+            CHECK(asp.startAuxAtom() == 6);
+            auto models = 0u;
+            for (auto it = libclasp.solve(SolveMode::yield); it.next(); ++models) {
+                CHECK_FALSE(it.model()->isTrue(lit5));
+            }
+            CHECK(models == 2u);
+        }
+        SECTION("fromProject") {
+            lpAdd(asp, base.append("#project{x_5}.\n").c_str());
+            asp.endProgram();
+            REQUIRE(asp.validAtom(3));
+            REQUIRE(asp.validAtom(4));
+            REQUIRE(asp.validAtom(5));
+            CHECK(asp.startAuxAtom() == 6);
+            libclasp.prepare();
+            REQUIRE(libclasp.ctx.output.hasProject());
+            REQUIRE(size32(libclasp.ctx.output.proj_range()) == 1u);
+            REQUIRE(libclasp.ctx.output.proj_range()[0] == lit_false);
+        }
+        SECTION("fromMinimize") {
+            lpAdd(asp, base.append("#minimize{not x_5}.\n").c_str());
+            asp.endProgram();
+            REQUIRE(asp.validAtom(3));
+            REQUIRE(asp.validAtom(4));
+            REQUIRE(asp.validAtom(5));
+            CHECK(asp.startAuxAtom() == 6);
+            CHECK(libclasp.solve().sat());
+            REQUIRE(libclasp.summary().costs().size() == 1);
+            REQUIRE(libclasp.summary().costs()[0] == 1);
+        }
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {

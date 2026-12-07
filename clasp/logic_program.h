@@ -715,6 +715,8 @@ private:
     static bool               positiveLoopSafe(const PrgBody* b, const PrgBody* root);
 
     auto resize(Atom_t atomId) -> PrgAtom*;
+    template <typename R>
+    auto markInputAtoms(R&& range) -> R;
     void pushFrozen(PrgAtom* atom, Val_t v);
     void addRule(const Rule& r, const SRule& meta);
     void addFact(Atom_t atomId);

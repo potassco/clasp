@@ -1666,6 +1666,20 @@ TEST_CASE("Logic program", "[asp]") {
         REQUIRE_FALSE(lp.isShowTermTrue(m, 0xDEADu));
     }
 
+    SECTION("testInvalidAtomInTermCondition") {
+        lp.start(ctx);
+        SECTION("term") {
+            auto id  = lp.newShowTerm("foo");
+            auto lit = Potassco::lit(268435457);
+            REQUIRE_THROWS_AS(lp.addShowTerm(id, Potassco::toSpan(lit)), std::overflow_error);
+        }
+        SECTION("show") {
+            REQUIRE_THROWS_AS(lpAdd(lp, "x_1.\n"
+                                        "#output a : x_268435457."),
+                              std::overflow_error);
+        }
+    }
+
     SECTION("termOutputIsNotTiedToProgram") {
         lp.start(ctx);
         lpAdd(lp, "{a}.");

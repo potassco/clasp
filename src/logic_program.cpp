@@ -874,7 +874,7 @@ Id_t LogicProgram::newShowTerm(std::string_view str, Id_t id) {
 auto LogicProgram::addShowTerm(Id_t id, Potassco::LitSpan cond) -> LogicProgram& {
     CHECK_NOT_FROZEN();
     POTASSCO_CHECK_PRE(termOutput_, "term not defined");
-    termOutput_->append(id, cond);
+    termOutput_->append(id, markInputAtoms(cond));
     return *this;
 }
 auto LogicProgram::getShowTerm(Id_t id) const -> ShowTermView {
@@ -891,7 +891,7 @@ auto LogicProgram::addProject(Potassco::AtomSpan atoms) -> LogicProgram& {
         if (not pro.empty() && pro.back() == 0) {
             pro.pop_back();
         }
-        appendVec(pro, atoms);
+        appendVec(pro, markInputAtoms(atoms));
     }
     else if (pro.empty()) {
         pro.push_back(0);
@@ -1017,7 +1017,7 @@ auto LogicProgram::addAssumption(Potassco::LitSpan cube) -> LogicProgram& {
             ctx()->setFrozen(var, true);
         }
     }
-    appendVec(assume_, cube);
+    appendVec(assume_, markInputAtoms(cube));
     return *this;
 }
 auto LogicProgram::removeAssumption() -> LogicProgram& {
@@ -1116,7 +1116,8 @@ auto LogicProgram::addMinimize(Weight_t prio, WeightLitSpan lits) -> LogicProgra
         }
         rb = auxData_->lastMin = std::addressof(*it);
     }
-    std::ranges::copy(lits, rb->allocSumGoals(size32(lits)).data());
+    // Touch all atoms in minimize -> these are input atoms even if they won't occur in a head.
+    std::ranges::copy(markInputAtoms(lits), rb->allocSumGoals(size32(lits)).data());
     return *this;
 }
 auto LogicProgram::removeMinimize() -> LogicProgram& {
@@ -2141,6 +2142,15 @@ auto LogicProgram::resize(Atom_t atomId) -> PrgAtom* {
     POTASSCO_CHECK(atomId < false_id, EOVERFLOW, "Atom out of bounds");
     while (size32(atoms_) <= atomId) { newAtom(); }
     return getRootAtom(atomId);
+}
+template <typename R>
+auto LogicProgram::markInputAtoms(R&& range) -> R {
+    if (auto m = std::ranges::max_element(
+            range, [](const auto& lhs, const auto& rhs) { return Potassco::atom(lhs) < Potassco::atom(rhs); });
+        m != range.end()) {
+        resize(Potassco::atom(*m));
+    }
+    return range;
 }
 void LogicProgram::setConflict() {
     POTASSCO_ASSERT(started());
