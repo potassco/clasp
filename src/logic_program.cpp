@@ -1174,6 +1174,13 @@ void LogicProgram::transformIntegrity(uint32 nAtoms, uint32 maxAux) {
 }
 
 void LogicProgram::prepareExternals() {
+	// Assumptions are input atoms
+	for (LpLitVec::const_iterator it = assume_.begin(), end = assume_.end(); it != end; ++it) {
+		resize(Potassco::atom(*it));
+	}
+	for (VarVec::const_iterator it = auxData_->project.begin(), end = auxData_->project.end(); it != end; ++it) {
+		resize(*it);
+	}
 	if (auxData_->external.empty()) { return; }
 	VarVec& external = auxData_->external;
 	VarVec::iterator j = external.begin();
