@@ -1037,11 +1037,17 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32_t* eqId) {
             }
         }
         else { // body contains aLit more than once
-            auto eqPos = (not isEq && not it->sign()) || type() != BodyType::normal ? findLit(prg, aLit) : id_max;
-            if (not isEq) {                                 // remove duplicate edge
-                if (not it->sign() && lits[eqPos].sign()) { // keep positive dependencies
-                    std::swap(lits[eqPos], *it);
+            auto eqPos   = not it->sign() || type() != BodyType::normal ? findLit(prg, aLit) : id_max;
+            auto remEdge = not isEq;
+            if (not it->sign() && lits[eqPos].sign()) { // keep positive dependencies
+                if (isEq && not todo.inBody(*it)) {     // remember to add edge for new goal later
+                    todo.addToBody(*it);
+                    ++todos;
                 }
+                std::swap(lits[eqPos], *it); // *it is now the old edge which must be removed
+                remEdge = true;
+            }
+            if (remEdge) { // remove duplicate edge
                 if (todo.inBody(*it)) {
                     todo.clearBody(*it);
                     --todos;

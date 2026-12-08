@@ -186,7 +186,17 @@ struct LogicProgram::Aux {
             showAtoms(ctx), [](const OutputTable::PredType& pred) { return pred.user == 0 || signId(pred.user); });
     }
     [[nodiscard]] bool wasSkipped(Atom_t atom) const noexcept { return skippedHeads.contains(atom, atom); }
-    auto               addSkipped(Atom_t atom) { skippedHeads.try_add(atom, atom); }
+    void               addSkipped(Atom_t atom) { skippedHeads.try_add(atom, atom); }
+    //
+    bool removeGamma(Id_t id) {
+        if (not gammas.empty()) {
+            if (auto it = std::ranges::lower_bound(gammas, id); it != gammas.end() && *it == id) {
+                gammas.erase(it);
+                return true;
+            }
+        }
+        return false;
+    }
     //
     AtomList     scc;              // atoms that are strongly connected
     DomRules     dom;              // list of domain heuristic directives
@@ -194,6 +204,7 @@ struct LogicProgram::Aux {
     VarVec       project;          // atoms in projection directives
     VarVec       external;         // atoms in external directives
     IdSet        skippedHeads;     // heads of rules that have been removed during parsing
+    VarVec       gammas;           // bodies without atom->body dependencies (sorted by id)
     RuleBuilder* lastMin{nullptr}; // last active minimize statement
     uint32_t     show{UINT32_MAX}; // position of first output predicate
 };
@@ -2418,6 +2429,9 @@ auto LogicProgram::getBodyFor(const Rule& r, const SRule& meta, bool addDeps) ->
     if (b->isSupported()) {
         initialSupp_.push_back(b->id());
     }
+    if (not addDeps && b->size() && not b->goal(0).sign()) {
+        auxData_->gammas.push_back(b->id());
+    }
     upStat(r.bt);
     return b;
 }
@@ -2440,6 +2454,10 @@ auto LogicProgram::assignBodyFor(const Rule& r, const SRule& meta, EdgeType depE
             b->destroy();
             b = bodies_[eqId];
         }
+    }
+    else if (not r.head.empty() && b->value() != value_false && depEdge != PrgEdge::gamma &&
+             auxData_->removeGamma(b->id())) {
+        for (auto id = b->id(); auto g : b->goals()) { getAtom(g.var())->addDep(id, not g.sign()); }
     }
     b->setSeen(true);
     b->assignVar(*this);
