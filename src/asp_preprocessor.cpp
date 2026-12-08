@@ -279,7 +279,7 @@ bool Preprocessor::addHeadsToUpper(PrgBody* body) {
 			}
 			head->addSupport(support, PrgHead::no_simplify);
 		}
-		dirty += (head->eq() || head->value() == value_false);
+		dirty += (!head->relevant() || head->value() == value_false);
 	}
 	if (dirty) {
 		// remove eq atoms from head
@@ -430,6 +430,7 @@ ValueRep Preprocessor::simplifyBody(PrgBody* b, bool reclass, VarVec& supported)
 	bodyInfo_[b->id()].known = 0;
 	bool   hadHeads = b->hasHeads();
 	bool   hasRoot  = hasRootLiteral(b);
+	bool   hasVar   = b->var() > 0;
 	uint32 eqId     = b->id();
 	if (!b->simplify(*prg_, true, &eqId)) {
 		return value_false;
@@ -441,10 +442,11 @@ ValueRep Preprocessor::simplifyBody(PrgBody* b, bool reclass, VarVec& supported)
 			// New false body. If it was derived to false, we can ignore the body.
 			// Otherwise, we have a new integrity constraint.
 			if (!b->relevant()) {
+				if (hasVar && getRootAtom(b->literal()) == varMax) { ret = value_weak_true; }
 				b->clearLiteral(true);
 			}
 		}
-		else if (b->var() != 0 && superfluous(b)) {
+		else if (hasVar && superfluous(b)) {
 			// Body is no longer needed. All heads are either superfluous or equivalent
 			// to other atoms.
 			// Reclassify only if var is not used
@@ -452,7 +454,7 @@ ValueRep Preprocessor::simplifyBody(PrgBody* b, bool reclass, VarVec& supported)
 			b->clearLiteral(true);
 			b->markRemoved();
 		}
-		else if (b->value() == value_true && b->var() != 0) {
+		else if (b->value() == value_true && hasVar) {
 			// New fact body
 			for (PrgBody::head_iterator it = b->heads_begin(), end = b->heads_end(); it != end; ++it) {
 				if (it->isNormal() && prg_->getHead(*it)->var() != 0) {

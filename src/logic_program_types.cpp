@@ -905,11 +905,17 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32* eqId) {
 			if (jw) { *jw++ = weight(uint32(it - lits)); }
 		}
 		else { // body contains aLit more than once
-			uint32 pos = UINT32_MAX;
-			if (!isEq) { // remove duplicate edge
-				if (!it->sign() && lits[(pos = findLit(prg, aLit))].sign()) { // keep positive dependencies
-					std::swap(lits[pos], *it);
+			uint32 pos     = !it->sign() || type() != Body_t::Normal ? findLit(prg, aLit) : UINT32_MAX;
+			bool   remEdge = !isEq;
+			if (!it->sign() && lits[pos].sign())  { // keep positive dependencies
+				if (isEq && !todo.inBody(*it)) { // remember to add edge for new goal later
+					todo.addToBody(*it);
+					++todos;
 				}
+				std::swap(lits[pos], *it); // *it is now the old edge which must be removed
+				remEdge = true;
+			}
+			if (remEdge) { // remove duplicate edge
 				if (todo.inBody(*it)) { todo.clearBody(*it); --todos;}
 				else                  { prg.getAtom(it->var())->removeDep(id(), !it->sign()); }
 			}
@@ -922,9 +928,7 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32* eqId) {
 					jw    = sum->weights + (it - lits);
 				}
 				else { w = weight(uint32(it - lits)); }
-				if (pos == UINT32_MAX) {
-					pos = findLit(prg, aLit);
-				}
+				assert(pos != UINT32_MAX);
 				sumData()->weights[pos] += w;
 			}
 			else { // ignore if normal

@@ -207,11 +207,23 @@ typedef POTASSCO_EXT_NS::unordered_multimap<uint32, uint32> IndexMap;
 typedef IndexMap::iterator              IndexIter;
 typedef std::pair<IndexIter, IndexIter> IndexRange;
 struct LogicProgram::Aux {
+	bool removeGamma(uint32_t id) {
+		if (!gammas.empty() && id >= gammas.front() && id <= gammas.back()) {
+			VarVec::iterator it = std::lower_bound(gammas.begin(), gammas.end(), id);
+			if (it != gammas.end() && *it == id) {
+				gammas.erase(it);
+				return true;
+			}
+		}
+		return false;
+	}
+
 	AtomList  scc;          // atoms that are strongly connected
 	DomRules  dom;          // list of domain heuristic directives
 	AcycRules acyc;         // list of user-defined edges for acyclicity check
 	VarVec    project;      // atoms in projection directives
 	VarVec    external;     // atoms in external directives
+	VarVec    gammas;       // bodies without atom->body dependencies
 	IdSet     skippedHeads; // heads of rules that have been removed during parsing
 };
 
@@ -2026,6 +2038,9 @@ PrgBody* LogicProgram::getBodyFor(const Rule& r, const SRule& meta, bool addDeps
 	if (b->isSupported()) {
 		initialSupp_.push_back(b->id());
 	}
+	if (!addDeps && b->size() && !b->goal(0).sign()) {
+		auxData_->gammas.push_back(b->id());
+	}
 	upStat(r.bt);
 	return b;
 }
@@ -2053,6 +2068,11 @@ PrgBody* LogicProgram::assignBodyFor(const Rule& r, const SRule& meta, EdgeType 
 			}
 			b->destroy();
 			b = bodies_[eqId];
+		}
+	}
+	else if (depEdge != PrgEdge::Gamma && b->value() != value_false && r.head.size != 0 && auxData_->removeGamma(b->id())) {
+		for (uint32 i = 0, end = b->size(); i != end; ++i) {
+			getAtom(b->goal(i).var())->addDep(b->id(), !b->goal(i).sign());
 		}
 	}
 	b->setSeen(true);

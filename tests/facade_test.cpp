@@ -1142,6 +1142,89 @@ TEST_CASE("Facade", "[facade]") {
 			CHECK(libclasp.summary().costs()->at(0) == 1);
 		}
 	}
+	SECTION("testUnfoundedModel") {
+		config.solve.numModels = 0;
+		bool eq                = GENERATE(true, false);
+		CAPTURE(eq);
+		if (!eq) {
+			config.asp.noEq();
+		}
+		Clasp::Asp::LogicProgram& asp = libclasp.startAsp(config, false);
+		lpAdd(asp,
+			"a    :- x_11.\n"
+			"a    :- x_12, x_13.\n"
+			"x_11 :- not x_10.\n"
+			"x_10 :- a.\n"
+			"x_12 :- not x_23.\n"
+			"x_23 :- not a.\n"
+			"x_13 :- a.\n"
+			"#output a:a.\n");
+		REQUIRE(libclasp.solve().unsat());
+	}
+	SECTION("testDuplicateModel") {
+		config.solve.numModels = 0;
+		bool eq                = GENERATE(true, false);
+		CAPTURE(eq);
+		if (!eq) {
+			config.asp.noEq();
+		}
+		Clasp::Asp::LogicProgram& asp = libclasp.startAsp(config, false);
+		lpAdd(asp, //
+			"{b}.\n"
+			"d :- not c.\n"
+			"f :- not e.\n"
+			"f :- d, not c.\n"
+			"f :- d, not e.\n"
+			"e :- d, not a.\n"
+			"c :- d, not b.\n"
+			":- a.\n");
+		REQUIRE(libclasp.solve().sat());
+		CHECK(libclasp.summary().numEnum == 1);
+	}
+	SECTION("testMissingModel") {
+		config.solve.numModels = 0;
+		bool eq                = GENERATE(true, false);
+		CAPTURE(eq);
+		if (!eq) {
+		config.asp.noEq();
+		}
+		Clasp::Asp::LogicProgram& asp = libclasp.startAsp(config, false);
+		lpAdd(asp, //
+			"x_3 :- x_2.\n"
+			"x_4 :- x_2.\n"
+			"x_6|x_7 :- x_3.\n"
+			"x_8|x_7 :- x_4.\n"
+			"x_10 :- x_8.\n"
+			"x_10|x_9 :- not x_11.\n"
+			"x_2 :- x_10.\n"
+			"x_9 :- x_6, x_7.\n"
+			"x_6 :- x_9.\n"
+			"x_7 :- x_9.\n");
+		REQUIRE(libclasp.solve().sat());
+		CHECK(libclasp.summary().numEnum == 3); // {{x_7}, {x_6, x_7}, {x_6, x_8}}
+	}
+	SECTION("testDisjunctiveCleanupDroppedSat") {
+		config.solve.numModels = 0;
+		bool eq                = GENERATE(true, false);
+		CAPTURE(eq);
+		if (!eq) {
+		config.asp.noEq();
+		}
+		Clasp::Asp::LogicProgram& asp = libclasp.startAsp(config, false);
+		lpAdd(asp, //
+			"x_17|x_18|x_19|x_20|x_21.\n"
+			"x_23 :- x_21, x_20.\n"
+			"x_25 :- x_21, x_20.\n"
+			"x_27 :- x_26, x_20.\n"
+			"x_21|x_20|x_17|x_18|x_19 :- x_23.\n"
+			"x_26|x_20|x_17|x_18|x_19 :- x_27.\n"
+			"x_21|x_26|x_17|x_18|x_19 :- x_25.\n"
+			"x_19 :- x_31.\n"
+			"x_31 :- not x_34.\n"
+			"x_31 :- x_7, x_8, x_13.\n");
+		REQUIRE(libclasp.solve().sat());
+		CHECK(libclasp.summary().numEnum == 1);
+	}
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {
