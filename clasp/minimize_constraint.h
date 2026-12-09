@@ -27,7 +27,6 @@
  * \file
  * \brief Types and functions for implementing minimization constraints.
  */
-#include <cassert>
 #include <clasp/constraint.h>
 #include <clasp/solver_strategies.h>
 

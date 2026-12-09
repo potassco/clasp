@@ -27,6 +27,7 @@
 #include <clasp/solver.h>
 #include <clasp/weight_constraint.h>
 
+#include <cassert>
 #include <cmath>
 
 namespace Clasp {
@@ -947,21 +948,26 @@ bool UncoreMinimize::integrate(Solver& s) {
         upper_ = shared_->upper(level_);
         gGen   = shared_->generation();
     }
-    do {
-        if (init_ && not initLevel(s)) {
-            return false;
+    // Try to integrate the constraint.
+    if (init_ && not initLevel(s)) {
+        return false;
+    }
+    if (next_ && not addNext(s)) {
+        return false;
+    }
+    if (path_ && not pushPath(s)) {
+        return false;
+    }
+    if (not validLowerBound()) {
+        // NB: Integration failed with an invalid bound - we can't loop/addNext here because integrate() could be called
+        //    (indirectly) from our own pushPath() before it has established all invariants.
+        if (not s.hasConflict()) {
+            next_ = 1u;
+            s.setStopConflict();
         }
-        if (next_ && not addNext(s)) {
-            return false;
-        }
-        if (path_ && not pushPath(s)) {
-            return false;
-        }
-        if (validLowerBound()) {
-            return true;
-        }
-    } while (addNext(s));
-    return false;
+        return false;
+    }
+    return true;
 }
 
 // Initializes the next optimization level to look at.
