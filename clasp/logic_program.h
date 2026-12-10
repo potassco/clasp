@@ -724,10 +724,10 @@ private:
     void freezeTheory();
     void transformExtended();
     void transformIntegrity(uint32_t nAtoms, uint32_t maxAux);
-    auto getBodyFor(const Rule& r, const SRule& m, bool addDeps = true) -> PrgBody*;
+    auto getBodyFor(const Rule& r, const SRule& m) -> PrgBody*;
     auto getTrueBody() -> PrgBody*;
     auto getDisjFor(Potassco::AtomSpan head, uint32_t headHash) -> PrgDisj*;
-    auto assignBodyFor(const Rule& r, const SRule& m, EdgeType x, bool strongSimp) -> PrgBody*;
+    auto assignBodyFor(const Rule& r, const SRule& m, bool strongSimp) -> PrgBody*;
     bool simplifyNormal(HeadType ht, Potassco::AtomSpan head, Potassco::LitSpan body, RuleBuilder& out, SRule& meta);
     bool simplifySum(HeadType ht, Potassco::AtomSpan head, const Potassco::Sum& body, RuleBuilder& out, SRule& meta);
     bool pushHead(HeadType ht, Potassco::AtomSpan head, Weight_t slack, RuleBuilder& out);

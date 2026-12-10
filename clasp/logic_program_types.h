@@ -577,15 +577,14 @@ class PrgBody : public PrgNode {
 public:
     using GoalSpan = LitView;
 
-    //! Creates a new body node and (optionally) connects it to its predecessors (i.e., atoms).
+    //! Creates a new body node and connects it to its predecessors (i.e., atoms).
     /*!
-     * \param prg     The program in which the new body is used.
-     * \param id      The id for the new body node.
-     * \param rule    The rule for which a body node is to be created.
-     * \param pos     Positive body size.
-     * \param addDeps If true, add an edge between each atom subgoal and the new node.
+     * \param prg  The program in which the new body is used.
+     * \param rule The rule for which a body node is to be created.
+     * \param pos  Positive body size.
+     * \return A new body node with body literals partitioned into B+ followed by B-.
      */
-    static auto create(const LogicProgram& prg, uint32_t id, const Rule& rule, uint32_t pos, bool addDeps) -> PrgBody*;
+    static auto create(const LogicProgram& prg, const Rule& rule, uint32_t pos) -> PrgBody*;
     //! Destroys a body node created via create().
     void               destroy();
     [[nodiscard]] auto type() const -> BodyType { return static_cast<BodyType>(type_); }
@@ -627,7 +626,7 @@ public:
     [[nodiscard]] auto heads() const -> EdgeSpan { return heads_.span(); }
     [[nodiscard]] auto goals() const -> GoalSpan { return {lits(), size()}; }
     [[nodiscard]] bool hasWeights() const { return type() == BodyType::sum; }
-    [[nodiscard]] auto scc(const LogicProgram& prg) const -> uint32_t;
+    [[nodiscard]] auto scc(const LogicProgram& prg, bool skipGamma = false) const -> uint32_t;
     //! Adds a rule edge between this body and the given head.
     /*!
      * \note
@@ -722,9 +721,8 @@ private:
     struct Norm {
         Literal lits[0];
     };
-    PrgBody(uint32_t id, const LogicProgram& prg, Potassco::LitSpan lits, uint32_t pos, bool addDeps);
-    PrgBody(uint32_t id, const LogicProgram& prg, const Potassco::Sum& sum, bool hasWeights, uint32_t pos,
-            bool addDeps);
+    PrgBody(uint32_t id, const LogicProgram& prg, Potassco::LitSpan lits, uint32_t pos);
+    PrgBody(uint32_t id, const LogicProgram& prg, const Potassco::Sum& sum, bool hasWeights, uint32_t pos);
     PrgBody(uint32_t id, BodyType, uint32_t sz);
     ~PrgBody();
     [[nodiscard]] auto findLit(const LogicProgram& prg, Literal p) const -> uint32_t;

@@ -185,10 +185,10 @@ PrgDepGraph::~PrgDepGraph() {
     for (auto& body : bodies_) { delete[] body.adj; }
     std::ranges::for_each(components_, DeleteObject{});
 }
-static bool relevantPrgAtom(const Solver& s, const PrgAtom* a) {
-    return a->inUpper() && a->inScc() && not s.isFalse(a->literal());
+static bool relevantPrgAtom(const Solver& s, const PrgAtom& a) {
+    return a.inUpper() && a.inScc() && not s.isFalse(a.literal());
 }
-static bool relevantPrgBody(const Solver& s, const PrgBody* b) { return not s.isFalse(b->literal()); }
+static bool relevantPrgBody(const Solver& s, const PrgBody& b) { return not s.isFalse(b.literal()); }
 
 // Creates a positive-body-atom-dependency graph (PBADG)
 // The PBADG contains a node for each atom A of a non-trivial SCC and
@@ -202,7 +202,7 @@ void PrgDepGraph::addSccs(const LogicProgram& prg, const AtomList& sccAtoms, Con
     auto  numBodies = 0u;
     auto& ctx       = *prg.ctx();
     for (auto* atom : sccAtoms) {
-        if (relevantPrgAtom(*ctx.master(), atom)) {
+        if (relevantPrgAtom(*ctx.master(), *atom)) {
             // add graph atom node and store link between program node and graph node for later lookup
             atom->resetId(createAtom(atom->literal(), atom->scc()), true);
             // atom is defined by more than just a bunch of clauses
@@ -213,23 +213,22 @@ void PrgDepGraph::addSccs(const LogicProgram& prg, const AtomList& sccAtoms, Con
     // Pass 2: Init atom nodes and create body nodes
     VarVec adj, ext;
     bodies_.reserve(bodies_.size() + numBodies / 2);
-    PrgBody*                prgBody;
-    Potassco::DynamicBitset hccs;
-    BodyScratch             scratch;
+    auto hccs    = Potassco::DynamicBitset{};
+    auto scratch = BodyScratch{};
     for (auto* atom : sccAtoms) {
-        if (relevantPrgAtom(*ctx.master(), atom)) {
-            uint32_t prop = 0;
+        if (relevantPrgAtom(*ctx.master(), *atom)) {
+            auto prop = 0u;
             for (auto s : atom->supports()) {
                 assert(s.isBody() || s.isDisj());
-                NodeId bId = PrgNode::no_node;
+                auto bId = PrgNode::no_node;
                 if (s.isBody() && not s.isGamma()) {
-                    prgBody = prg.getBody(s.node());
-                    bId = relevantPrgBody(*ctx.master(), prgBody) ? addBody(prg, scratch, prgBody) : PrgNode::no_node;
+                    auto* prgBody = prg.getBody(s.node());
+                    bId = relevantPrgBody(*ctx.master(), *prgBody) ? addBody(prg, scratch, *prgBody) : PrgNode::no_node;
                 }
                 else if (s.isDisj()) {
-                    PrgDisj* prgDis  = prg.getDisj(s.node());
-                    bId              = addDisj(prg, scratch, prgDis);
-                    prop            |= AtomNode::property_in_disj;
+                    auto* prgDis  = prg.getDisj(s.node());
+                    bId           = addDisj(prg, scratch, *prgDis);
+                    prop         |= AtomNode::property_in_disj;
                     hccs.add(atom->scc());
                 }
                 if (bId != PrgNode::no_node) {
@@ -246,9 +245,9 @@ void PrgDepGraph::addSccs(const LogicProgram& prg, const AtomList& sccAtoms, Con
             auto nPred = size32(adj);
             for (auto dep : atom->deps()) {
                 if (not dep.sign()) {
-                    prgBody = prg.getBody(dep.var());
-                    if (relevantPrgBody(*ctx.master(), prgBody) && prgBody->scc(prg) == atom->scc()) {
-                        if (NodeId bodyId = addBody(prg, scratch, prgBody); not bodies_[bodyId].extended()) {
+                    auto* prgBody = prg.getBody(dep.var());
+                    if (relevantPrgBody(*ctx.master(), *prgBody) && prgBody->scc(prg, true) == atom->scc()) {
+                        if (auto bodyId = addBody(prg, scratch, *prgBody, atom); not bodies_[bodyId].extended()) {
                             adj.push_back(bodyId);
                         }
                         else {
@@ -282,15 +281,15 @@ void PrgDepGraph::addSccs(const LogicProgram& prg, const AtomList& sccAtoms, Con
 
 auto PrgDepGraph::createAtom(Literal lit, uint32_t aScc) -> uint32_t {
     auto id = size32(atoms_);
-    atoms_.push_back(AtomNode());
-    AtomNode& ua = atoms_.back();
-    ua.lit       = lit;
-    ua.scc       = aScc;
+    atoms_.push_back({});
+    auto& ua = atoms_.back();
+    ua.lit   = lit;
+    ua.scc   = aScc;
     return id;
 }
 
 void PrgDepGraph::initAtom(uint32_t id, uint32_t prop, VarView adj, uint32_t numPreds) {
-    AtomNode& ua = atoms_[id];
+    auto& ua = atoms_[id];
     ua.setProperties(prop);
     ua.adj         = new NodeId[adj.size()];
     ua.sep         = ua.adj + numPreds;
@@ -298,7 +297,7 @@ void PrgDepGraph::initAtom(uint32_t id, uint32_t prop, VarView adj, uint32_t num
     NodeId*  sSame = sExt + numPreds;
     uint32_t aScc  = ua.scc;
     for (auto bId : adj.subspan(0, numPreds)) {
-        BodyNode& bn = bodies_[bId];
+        auto& bn = bodies_[bId];
         if (bn.scc != aScc) {
             *sExt++ = bId;
         }
@@ -311,25 +310,26 @@ void PrgDepGraph::initAtom(uint32_t id, uint32_t prop, VarView adj, uint32_t num
     std::ranges::copy(adj.subspan(numPreds), ua.sep);
 }
 
-auto PrgDepGraph::createBody(const PrgBody* b, uint32_t bScc) -> uint32_t {
+auto PrgDepGraph::createBody(const PrgBody& b, uint32_t bScc) -> uint32_t {
     auto id = size32(bodies_);
     bodies_.push_back(BodyNode(b, bScc));
     return id;
 }
 
 // Creates and initializes a body node for the given body b.
-auto PrgDepGraph::addBody(const LogicProgram& prg, BodyScratch& scratch, PrgBody* b) -> uint32_t {
-    if (b->seen()) { // first time we see this body -
-        uint32_t bScc = b->scc(prg);
+auto PrgDepGraph::addBody(const LogicProgram& prg, BodyScratch& scratch, PrgBody& b, const PrgAtom* dep) -> uint32_t {
+    if (b.seen()) { // first time we see this body -
+        POTASSCO_DEBUG_ASSERT(not dep || (isScc(dep->scc()) && dep->scc() == b.scc(prg)));
+        uint32_t bScc = dep ? dep->scc() : b.scc(prg);
         NodeId   bId  = createBody(b, bScc);
         scratch.clear();
         addPreds(prg, b, bScc, scratch.preds);
         addHeads(prg, b, scratch.atHeads);
         initBody(bId, scratch.preds, scratch.atHeads);
-        b->resetId(bId, false);
-        prg.ctx()->setFrozen(b->var(), true);
+        b.resetId(bId, false);
+        prg.ctx()->setFrozen(b.var(), true);
     }
-    return b->id();
+    return b.id();
 }
 
 // Adds all relevant predecessors of 'b' to preds.
@@ -339,38 +339,37 @@ auto PrgDepGraph::addBody(const LogicProgram& prg, BodyScratch& scratch, PrgBody
 // 'ai' is a positive predecessor from bScc,
 // 'wi' is the weight of 'ai' (only for weight rules), and
 // 'li' is a literal of a subgoal from some other scc (only for cardinality/weight rules)
-void PrgDepGraph::addPreds(const LogicProgram& prg, const PrgBody* b, uint32_t bScc, VarVec& preds) {
+void PrgDepGraph::addPreds(const LogicProgram& prg, const PrgBody& b, uint32_t bScc, VarVec& preds) {
     if (not isScc(bScc)) {
         preds.clear();
         return;
     }
-    const bool weights  = b->type() == BodyType::sum;
-    const bool hasBound = b->type() != BodyType::normal;
+    const bool weights  = b.type() == BodyType::sum;
+    const bool hasBound = b.type() != BodyType::normal;
     if (hasBound) {
-        preds.push_back(static_cast<Var_t>(b->bound()));
+        preds.push_back(static_cast<Var_t>(b.bound()));
     }
-    for (auto [n, g] : Potassco::enumerate<uint32_t>(b->goals())) {
+    for (auto [n, g] : Potassco::enumerate<uint32_t>(b.goals())) {
         if (g.sign()) {
             break;
         }
-        auto* pred = prg.getAtom(g.var());
-        if (relevantPrgAtom(*prg.ctx()->master(), pred) && pred->scc() == bScc) {
+        if (auto* pred = prg.getAtom(g.var()); relevantPrgAtom(*prg.ctx()->master(), *pred) && pred->scc() == bScc) {
             preds.push_back(pred->id());
             if (weights) {
-                preds.push_back(static_cast<Var_t>(b->weight(n)));
+                preds.push_back(static_cast<Var_t>(b.weight(n)));
             }
         }
     }
     if (hasBound) {
         preds.push_back(id_max);
-        for (auto [n, g] : Potassco::enumerate<uint32_t>(b->goals())) {
+        for (auto [n, g] : Potassco::enumerate<uint32_t>(b.goals())) {
             PrgAtom* pred = prg.getAtom(g.var());
             bool     ext  = g.sign() || pred->scc() != bScc;
             Literal  lit  = g.sign() ? ~pred->literal() : pred->literal();
             if (ext && not prg.ctx()->master()->isFalse(lit)) {
                 preds.push_back(lit.rep());
                 if (weights) {
-                    preds.push_back(static_cast<Var_t>(b->weight(n)));
+                    preds.push_back(static_cast<Var_t>(b.weight(n)));
                 }
                 prg.ctx()->setFrozen(lit.var(), true);
             }
@@ -381,20 +380,19 @@ void PrgDepGraph::addPreds(const LogicProgram& prg, const PrgBody* b, uint32_t b
 
 // Splits the heads of b into atoms and disjunctions.
 // Disjunctions are flattened to sentinel-enclosed atom-lists.
-auto PrgDepGraph::addHeads(const LogicProgram& prg, const PrgBody* b, VarVec& heads) -> uint32_t {
-    for (auto e : b->heads()) {
+auto PrgDepGraph::addHeads(const LogicProgram& prg, const PrgBody& b, VarVec& heads) -> uint32_t {
+    for (auto e : b.heads()) {
         if (e.isAtom() && not e.isGamma()) {
-            PrgAtom* a = prg.getAtom(e.node());
-            if (relevantPrgAtom(*prg.ctx()->master(), a)) {
+            if (auto* a = prg.getAtom(e.node()); relevantPrgAtom(*prg.ctx()->master(), *a)) {
                 heads.push_back(a->id());
             }
         }
         else if (e.isDisj()) {
             assert(prg.getDisj(e.node())->inUpper() && prg.getDisj(e.node())->numSupports() == 1);
-            PrgDisj* d = prg.getDisj(e.node());
+            auto* d = prg.getDisj(e.node());
             // flatten disjunction and enclose in sentinels
             heads.push_back(sentinel_atom);
-            getAtoms(prg, d, heads);
+            getAtoms(prg, *d, heads);
             heads.push_back(sentinel_atom);
         }
     }
@@ -402,11 +400,10 @@ auto PrgDepGraph::addHeads(const LogicProgram& prg, const PrgBody* b, VarVec& he
 }
 
 // Adds the atoms from the given disjunction to atoms and returns the disjunction's scc.
-auto PrgDepGraph::getAtoms(const LogicProgram& prg, const PrgDisj* d, VarVec& atoms) -> uint32_t {
+auto PrgDepGraph::getAtoms(const LogicProgram& prg, const PrgDisj& d, VarVec& atoms) -> uint32_t {
     auto scc = PrgNode::scc_triv;
-    for (auto id : d->atoms()) {
-        auto* a = prg.getAtom(id);
-        if (relevantPrgAtom(*prg.ctx()->master(), a)) {
+    for (auto id : d.atoms()) {
+        if (auto* a = prg.getAtom(id); relevantPrgAtom(*prg.ctx()->master(), *a)) {
             assert(scc == PrgNode::scc_triv || scc == a->scc());
             atoms.push_back(a->id());
             scc = a->scc();
@@ -417,18 +414,17 @@ auto PrgDepGraph::getAtoms(const LogicProgram& prg, const PrgDisj* d, VarVec& at
 
 // Initializes preds and succs lists of the body node with the given id.
 void PrgDepGraph::initBody(uint32_t id, VarView preds, VarView atHeads) {
-    BodyNode* bn     = &bodies_[id];
-    uint32_t  nSuccs = size32(atHeads);
-    bn->adj          = new NodeId[nSuccs + preds.size()];
-    bn->sep          = bn->adj + nSuccs;
-    NodeId*  sSame   = bn->adj;
-    NodeId*  sExt    = sSame + nSuccs;
-    uint32_t bScc    = bn->scc;
-    uint32_t disj    = 0;
+    auto* bn     = &bodies_[id];
+    auto  nSuccs = size32(atHeads);
+    bn->adj      = new NodeId[nSuccs + preds.size()];
+    bn->sep      = bn->adj + nSuccs;
+    auto* sSame  = bn->adj;
+    auto* sExt   = sSame + nSuccs;
+    auto  bScc   = bn->scc;
+    auto  disj   = 0u;
     for (auto it = atHeads.begin(), end = atHeads.end(); it != end;) {
         if (*it) {
-            auto hScc = getAtom(*it).scc;
-            if (hScc == bScc) {
+            if (auto hScc = getAtom(*it).scc; hScc == bScc) {
                 *sSame++ = *it++;
             }
             else {
@@ -455,17 +451,17 @@ void PrgDepGraph::initBody(uint32_t id, VarView preds, VarView atHeads) {
     }
 }
 
-auto PrgDepGraph::addDisj(const LogicProgram& prg, BodyScratch& scratch, PrgDisj* d) -> uint32_t {
-    assert(d->inUpper() && d->numSupports() == 1);
-    if (d->seen()) { // first time we see this disjunction
-        PrgBody* prgBody = prg.getBody(d->support().node());
-        uint32_t bId     = PrgNode::no_node;
-        if (relevantPrgBody(*prg.ctx()->master(), prgBody)) {
-            bId = addBody(prg, scratch, prgBody);
+auto PrgDepGraph::addDisj(const LogicProgram& prg, BodyScratch& scratch, PrgDisj& d) -> uint32_t {
+    assert(d.inUpper() && d.numSupports() == 1);
+    if (d.seen()) { // first time we see this disjunction
+        auto* prgBody = prg.getBody(d.support().node());
+        auto  bId     = PrgNode::no_node;
+        if (relevantPrgBody(*prg.ctx()->master(), *prgBody)) {
+            bId = addBody(prg, scratch, *prgBody);
         }
-        d->resetId(bId, false);
+        d.resetId(bId, false);
     }
-    return d->id();
+    return d.id();
 }
 
 void PrgDepGraph::addNonHcf(uint32_t id, SharedContext& ctx, Configuration* config, uint32_t scc) {
@@ -480,10 +476,8 @@ void PrgDepGraph::addNonHcf(uint32_t id, SharedContext& ctx, Configuration* conf
     // get all bodies defining an atom in scc
     const Solver& generator = *ctx.master();
     for (auto atomId : sccAtoms) {
-        const AtomNode& a = getAtom(atomId);
-        for (auto bId : a.bodies()) {
-            BodyNode& body = bodies_[bId];
-            if (not body.seen()) {
+        for (const auto& a = getAtom(atomId); auto bId : a.bodies()) {
+            if (auto& body = bodies_[bId]; not body.seen()) {
                 POTASSCO_ASSERT(generator.value(body.lit.var()) != value_free || not generator.seen(body.lit));
                 sccBodies.push_back(bId);
                 body.seen(true);

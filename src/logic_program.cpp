@@ -188,23 +188,12 @@ struct LogicProgram::Aux {
     [[nodiscard]] bool wasSkipped(Atom_t atom) const noexcept { return skippedHeads.contains(atom, atom); }
     void               addSkipped(Atom_t atom) { skippedHeads.try_add(atom, atom); }
     //
-    bool removeGamma(Id_t id) {
-        if (not gammas.empty()) {
-            if (auto it = std::ranges::lower_bound(gammas, id); it != gammas.end() && *it == id) {
-                gammas.erase(it);
-                return true;
-            }
-        }
-        return false;
-    }
-    //
     AtomList     scc;              // atoms that are strongly connected
     DomRules     dom;              // list of domain heuristic directives
     AcycRules    acyc;             // list of user-defined edges for acyclicity check
     VarVec       project;          // atoms in projection directives
     VarVec       external;         // atoms in external directives
     IdSet        skippedHeads;     // heads of rules that have been removed during parsing
-    VarVec       gammas;           // bodies without atom->body dependencies (sorted by id)
     RuleBuilder* lastMin{nullptr}; // last active minimize statement
     uint32_t     show{UINT32_MAX}; // position of first output predicate
 };
@@ -1662,7 +1651,7 @@ struct LogicProgram::DlpTr final : RuleTransform::ProgramAdapter {
         bool     gamma = type == PrgEdge::gamma;
         Rule     rs    = rule.rule();
         PrgAtom* a     = self->getAtom(rs.head[0]);
-        PrgBody* body  = self->assignBodyFor(rs, meta, type, gamma);
+        PrgBody* body  = self->assignBodyFor(rs, meta, gamma);
         if (body->value() != value_false && not body->hasHead(a, PrgEdge::normal)) {
             body->addHead(a, type);
             self->stats.gammas += static_cast<uint32_t>(gamma);
@@ -1796,7 +1785,7 @@ auto LogicProgram::finalizeDisjunctions(Preprocessor& p, uint32_t numSccs) -> Sc
                     continue;
                 }
                 Rule     sr   = rule_.rule();
-                PrgBody* body = assignBodyFor(sr, meta, PrgEdge::normal, true);
+                PrgBody* body = assignBodyFor(sr, meta, true);
                 if (body->value() != value_false && sr.head.size() == 1) {
                     ++shifted;
                     body->addHead(getAtom(sr.head[0]), PrgEdge::normal);
@@ -2418,19 +2407,17 @@ auto LogicProgram::getEqAtomLit(Literal lit, const BodyList& supports, Preproces
     return posLit(auxV);
 }
 
-auto LogicProgram::getBodyFor(const Rule& r, const SRule& meta, bool addDeps) -> PrgBody* {
+auto LogicProgram::getBodyFor(const Rule& r, const SRule& meta) -> PrgBody* {
     if (meta.idx) {
         return getRootBody(*meta.idx);
     }
-    // no corresponding body exists, create a new object
-    PrgBody* b = PrgBody::create(*this, numBodies(), r, meta.pos, addDeps);
+    // no corresponding body exists, create and link a new object
+    auto* b = PrgBody::create(*this, r, meta.pos);
+    POTASSCO_DEBUG_ASSERT(b->id() == numBodies() && b->relevant());
     index_->body.add(meta.idx, meta.hash, b->id());
     bodies_.push_back(b);
     if (b->isSupported()) {
         initialSupp_.push_back(b->id());
-    }
-    if (not addDeps && b->size() && not b->goal(0).sign()) {
-        auxData_->gammas.push_back(b->id());
     }
     upStat(r.bt);
     return b;
@@ -2438,8 +2425,8 @@ auto LogicProgram::getBodyFor(const Rule& r, const SRule& meta, bool addDeps) ->
 auto LogicProgram::getTrueBody() -> PrgBody* {
     return getBodyFor(Rule::normal(HeadType::choice, {}, {}), SRule{.hash = 0, .pos = 0, .idx = findBody(0, 0)});
 }
-auto LogicProgram::assignBodyFor(const Rule& r, const SRule& meta, EdgeType depEdge, bool simpStrong) -> PrgBody* {
-    PrgBody* b = getBodyFor(r, meta, depEdge != PrgEdge::gamma);
+auto LogicProgram::assignBodyFor(const Rule& r, const SRule& meta, bool simpStrong) -> PrgBody* {
+    auto* b = getBodyFor(r, meta);
     if (not b->hasVar() && not b->seen()) {
         uint32_t eqId;
         b->markDirty();
@@ -2448,16 +2435,10 @@ auto LogicProgram::assignBodyFor(const Rule& r, const SRule& meta, EdgeType depE
             POTASSCO_ASSERT(b->id() == size32(bodies_) - 1);
             removeBody(b, meta.hash);
             bodies_.pop_back();
-            if (depEdge != PrgEdge::gamma) {
-                for (auto g : b->goals()) { getAtom(g.var())->removeDep(b->id(), not g.sign()); }
-            }
+            for (auto g : b->goals()) { getAtom(g.var())->removeDep(b->id(), not g.sign()); }
             b->destroy();
             b = bodies_[eqId];
         }
-    }
-    else if (not r.head.empty() && b->value() != value_false && depEdge != PrgEdge::gamma &&
-             auxData_->removeGamma(b->id())) {
-        for (auto id = b->id(); auto g : b->goals()) { getAtom(g.var())->addDep(id, not g.sign()); }
     }
     b->setSeen(true);
     b->assignVar(*this);

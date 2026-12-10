@@ -226,10 +226,10 @@ public:
      */
     struct BodyNode : Node {
         enum : uint32_t { flag_has_bound = 1u, flag_has_weights = 2u, flag_has_delta = 4u, flag_seen = 8u };
-        constexpr explicit BodyNode(const PrgBody* b, uint32_t ascc) : Node(b->literal(), ascc) {
+        constexpr explicit BodyNode(const PrgBody& b, uint32_t ascc) : Node(b.literal(), ascc) {
             assert(scc == ascc && data == 0);
-            if (isScc(ascc) && b->type() != BodyType::normal) {
-                data = flag_has_bound | (b->type() == BodyType::sum ? flag_has_weights : 0u);
+            if (isScc(ascc) && b.type() != BodyType::normal) {
+                data = flag_has_bound | (b.type() == BodyType::sum ? flag_has_weights : 0u);
             }
         }
         [[nodiscard]] constexpr bool seen() const { return Potassco::test_mask(data, flag_seen); }
@@ -371,16 +371,16 @@ private:
     };
 
     [[nodiscard]] auto nonHcfMapType() const -> NonHcfMapType { return static_cast<NonHcfMapType>(mapType_); }
-    auto               createBody(const PrgBody* b, uint32_t bScc) -> NodeId;
+    auto               createBody(const PrgBody& b, uint32_t bScc) -> NodeId;
     auto               createAtom(Literal lit, uint32_t aScc) -> NodeId;
-    auto               addBody(const LogicProgram& prg, BodyScratch& scratch, PrgBody*) -> NodeId;
-    auto               addDisj(const LogicProgram& prg, BodyScratch& scratch, PrgDisj*) -> NodeId;
-    static auto        addHeads(const LogicProgram& prg, const PrgBody*, VarVec& atoms) -> uint32_t;
-    static auto        getAtoms(const LogicProgram& prg, const PrgDisj*, VarVec& atoms) -> uint32_t;
-    static void        addPreds(const LogicProgram& prg, const PrgBody*, uint32_t bScc, VarVec& preds);
-    void               initBody(uint32_t id, VarView preds, VarView atHeads);
-    void               initAtom(uint32_t id, uint32_t prop, VarView adj, uint32_t preds);
-    void               addNonHcf(uint32_t id, SharedContext& ctx, Configuration* c, uint32_t scc);
+    auto addBody(const LogicProgram& prg, BodyScratch& scratch, PrgBody&, const PrgAtom* dep = nullptr) -> NodeId;
+    auto addDisj(const LogicProgram& prg, BodyScratch& scratch, PrgDisj&) -> NodeId;
+    static auto addHeads(const LogicProgram& prg, const PrgBody&, VarVec& atoms) -> uint32_t;
+    static auto getAtoms(const LogicProgram& prg, const PrgDisj&, VarVec& atoms) -> uint32_t;
+    static void addPreds(const LogicProgram& prg, const PrgBody&, uint32_t bScc, VarVec& preds);
+    void        initBody(uint32_t id, VarView preds, VarView atHeads);
+    void        initAtom(uint32_t id, uint32_t prop, VarView adj, uint32_t preds);
+    void        addNonHcf(uint32_t id, SharedContext& ctx, Configuration* c, uint32_t scc);
 
     AtomVec      atoms_;
     BodyVec      bodies_;

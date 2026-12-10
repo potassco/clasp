@@ -785,9 +785,9 @@ PrgBody::PrgBody(uint32_t id, BodyType t, uint32_t sz)
     , unsupp_(0) {
     POTASSCO_CHECK_PRE(sz <= max_size, "body too large");
 }
-PrgBody::PrgBody(uint32_t id, const LogicProgram& prg, Potassco::LitSpan lits, uint32_t pos, bool addDeps)
+PrgBody::PrgBody(uint32_t id, const LogicProgram& prg, Potassco::LitSpan lits, uint32_t pos)
     : PrgBody(id, BodyType::normal, size32(lits)) {
-    auto c  = new (data_) Norm();
+    auto* c = new (data_) Norm();
     unsupp_ = static_cast<Weight_t>(pos);
     // store B+ followed by B-
     Literal* p[2] = {c->lits, c->lits + pos};
@@ -795,17 +795,14 @@ PrgBody::PrgBody(uint32_t id, const LogicProgram& prg, Potassco::LitSpan lits, u
         POTASSCO_CHECK_PRE(lit != 0, "body not simplified");
         Literal*& n = p[lit < 0];
         *n          = toLit(lit);
-        if (addDeps) {
-            prg.getAtom(n->var())->addDep(id, not n->sign());
-        }
+        prg.getAtom(n->var())->addDep(id, not n->sign());
         ++n;
     }
 }
 
-PrgBody::PrgBody(uint32_t id, const LogicProgram& prg, const Potassco::Sum& sum, bool hasWeights, uint32_t pos,
-                 bool addDeps)
+PrgBody::PrgBody(uint32_t id, const LogicProgram& prg, const Potassco::Sum& sum, bool hasWeights, uint32_t pos)
     : PrgBody(id, hasWeights ? BodyType::sum : BodyType::count, size32(sum.lits)) {
-    Agg* a = new (data_) Agg();
+    auto* a = new (data_) Agg();
     if (not hasWeights) {
         a->bound = sum.bound;
         unsupp_  = sum.bound - static_cast<Weight_t>(size_ - pos);
@@ -829,23 +826,22 @@ PrgBody::PrgBody(uint32_t id, const LogicProgram& prg, const Potassco::Sum& sum,
                 unsupp_ -= wl.weight;
             }
         }
-        if (addDeps) {
-            prg.getAtom(n->var())->addDep(id, not n->sign());
-        }
+        prg.getAtom(n->var())->addDep(id, not n->sign());
         ++n;
     }
 }
-auto PrgBody::create(const LogicProgram& prg, uint32_t id, const Rule& r, uint32_t pos, bool addDeps) -> PrgBody* {
+auto PrgBody::create(const LogicProgram& prg, const Rule& r, uint32_t pos) -> PrgBody* {
     static_assert(sizeof(PrgBody) == 24 && sizeof(Agg) == sizeof(void*), "unexpected alignment");
     PrgBody* ret;
+    auto     id = prg.numBodies();
     if (r.normal()) {
-        size_t bytes = sizeof(PrgBody) + (r.cond.size() * sizeof(Literal));
-        ret          = new (::operator new(bytes)) PrgBody(id, prg, r.cond, pos, addDeps);
+        auto bytes = sizeof(PrgBody) + (r.cond.size() * sizeof(Literal));
+        ret        = new (::operator new(bytes)) PrgBody(id, prg, r.cond, pos);
     }
     else {
-        const Potassco::Sum& sum   = r.agg;
-        size_t               bytes = sizeof(PrgBody) + (r.agg.lits.size() * sizeof(Literal)) + sizeof(Agg);
-        ret = new (::operator new(bytes)) PrgBody(id, prg, sum, r.bt == BodyType::sum, pos, addDeps);
+        const auto& sum   = r.agg;
+        auto        bytes = sizeof(PrgBody) + (r.agg.lits.size() * sizeof(Literal)) + sizeof(Agg);
+        ret               = new (::operator new(bytes)) PrgBody(id, prg, sum, r.bt == BodyType::sum, pos);
         POTASSCO_CHECK_PRE(ret->bound() > 0 && ret->sumW() > ret->bound(), "body not simplified");
     }
     if (ret->bound() == 0) {
@@ -1472,39 +1468,56 @@ bool PrgBody::addConstraints(const LogicProgram& prg, ClauseCreator& gc) {
 }
 
 // Returns the SCC of body B, i.e.
-// - scc if exist atom a in B.heads(), x in B+, s.th. a.scc == x.scc
+// - scc if exist atom `a` in B.heads(), x in B+, s.th. scc(a) == scc(x)
 // - noScc otherwise
-auto PrgBody::scc(const LogicProgram& prg) const -> uint32_t {
-    auto sccMask = static_cast<uint64_t>(0);
-    auto end     = size();
-    auto large   = false;
-    for (auto i : irange(end)) {
-        if (goal(i).sign()) {
-            end = i;
-            break;
-        }
-        if (auto scc = prg.getAtom(goal(i).var())->scc(); isScc(scc)) {
-            sccMask |= static_cast<uint64_t>(1) << (scc & 63);
-            large   |= scc > 63;
-        }
-    }
-    if (sccMask != 0) {
+// NOTE: If `skipGamma` is true, the function excludes head atoms from gamma rules.
+auto PrgBody::scc(const LogicProgram& prg, bool skipGamma) const -> uint32_t {
+    if (size() && not goal(0).sign() && hasHeads()) {
+        auto sccMap    = Potassco::Bitset<uint64_t>{};
+        auto maxScc    = scc_not_set;
+        auto largeSpan = LitView{};
         for (auto h : heads()) {
-            const auto head     = h.node();
-            auto       atomSpan = Potassco::toSpan(head);
-            if (not h.isAtom()) {
-                PrgDisj* d = prg.getDisj(head);
-                atomSpan   = d->atoms();
+            if (skipGamma && h.isGamma()) {
+                continue;
             }
-            for (auto a : atomSpan) {
-                if (auto scc = prg.getAtom(a)->scc();
-                    isScc(scc) && (sccMask & (static_cast<uint64_t>(1) << (scc & 63))) != 0) {
-                    if (not large) {
-                        return scc;
+            const auto head = h.node();
+            for (auto atoms = h.isAtom() ? Potassco::toSpan(head) : prg.getDisj(head)->atoms(); auto a : atoms) {
+                if (auto hScc = prg.getAtom(a)->scc(); isScc(hScc)) {
+                    if (not isScc(maxScc)) {
+                        auto bPlus = goals();
+                        auto ls    = UINT32_MAX;
+                        for (auto [idx, lit] : Potassco::enumerate<uint32_t>(bPlus)) {
+                            if (lit.sign()) {
+                                bPlus = bPlus.first(idx);
+                                break;
+                            }
+                            if (auto gScc = prg.getAtom(lit.var())->scc();
+                                isScc(gScc) && (sccMap.add(gScc & 63u) || gScc > 63)) {
+                                if (gScc == hScc) {
+                                    return hScc;
+                                }
+                                if (not isScc(maxScc) || gScc > maxScc) {
+                                    maxScc = gScc;
+                                }
+                                if (gScc > 63 && idx < ls) {
+                                    ls = idx;
+                                }
+                            }
+                        }
+                        if (not isScc(maxScc)) {
+                            return scc_triv;
+                        }
+                        largeSpan = bPlus.subspan(std::min(ls, size32(bPlus)));
                     }
-                    for (auto j : irange(end)) {
-                        if (scc == prg.getAtom(goal(j).var())->scc()) {
-                            return scc;
+                    if (hScc <= maxScc && sccMap.contains(hScc & 63u)) {
+                        if (largeSpan.empty()) {
+                            return hScc;
+                        }
+                        for (auto g : largeSpan) {
+                            POTASSCO_ASSERT(not g.sign());
+                            if (prg.getAtom(g.var())->scc() == hScc) {
+                                return hScc;
+                            }
                         }
                     }
                 }
