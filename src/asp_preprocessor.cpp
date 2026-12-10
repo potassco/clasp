@@ -158,7 +158,7 @@ bool Preprocessor::classifyProgram() {
 }
 
 auto Preprocessor::simplifyClassifiedProgram(bool more) -> Val_t {
-    if (not prg_->propagate()) {
+    if (not prg_->hasConflict() && not prg_->propagate()) {
         return value_false;
     }
     VarVec& supported = prg_->getSupportedBodies(false);
@@ -183,7 +183,7 @@ auto Preprocessor::simplifyClassifiedProgram(bool more) -> Val_t {
             res = value_free;
         }
     }
-    if (not prg_->propagate()) {
+    if (prg_->hasConflict() || not prg_->propagate()) {
         return value_false;
     }
     PrgEdge noSup = PrgEdge::noEdge();
@@ -202,7 +202,7 @@ auto Preprocessor::simplifyClassifiedProgram(bool more) -> Val_t {
             }
         }
     }
-    if (not prg_->propagate()) {
+    if (prg_->hasConflict() || not prg_->propagate()) {
         return value_false;
     }
     bool strong = more && res == value_true;
@@ -220,7 +220,7 @@ auto Preprocessor::simplifyClassifiedProgram(bool more) -> Val_t {
             }
         }
     }
-    if (not prg_->propagate()) {
+    if (prg_->hasConflict() || not prg_->propagate()) {
         res = value_false;
     }
     ev.done();

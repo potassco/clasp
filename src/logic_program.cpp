@@ -1306,11 +1306,20 @@ void LogicProgram::addIntegrity(const Rule& r, const SRule& meta) {
     }
 }
 bool LogicProgram::assignValue(PrgAtom* a, Val_t v, PrgEdge reason) {
-    if (a->eq()) {
-        a = getRootAtom(a->id());
-        if (v == value_true && a->value() != value_true && reason != PrgEdge::noEdge() &&
-            not contains(a->supports(), reason)) {
-            v = value_weak_true;
+    if (not a->relevant()) {
+        if (a->eq()) {
+            a = getRootAtom(a->id());
+            if (v == value_true && a->value() != value_true && reason != PrgEdge::noEdge() &&
+                not contains(a->supports(), reason)) {
+                v = value_weak_true;
+            }
+        }
+        else if (v != value_false) {
+            setConflict();
+            return false;
+        }
+        else {
+            return true;
         }
     }
     auto old = a->value();
@@ -2158,7 +2167,7 @@ void LogicProgram::setConflict() {
     getTrueAtom()->setLiteral(lit_false);
 }
 bool LogicProgram::propagate(bool backprop) {
-    POTASSCO_ASSERT(frozen());
+    POTASSCO_ASSERT(frozen() && not hasConflict());
     if (auto qFront = 0u; qFront < size32(propQ_)) {
         bool oldB      = opts_.backprop != 0;
         opts_.backprop = backprop;
