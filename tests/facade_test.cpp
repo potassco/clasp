@@ -1550,6 +1550,28 @@ TEST_CASE("Facade", "[facade]") {
         REQUIRE(libclasp.solve().sat());
         CHECK(libclasp.summary().numEnum == 3); // {{x_7}, {x_6, x_7}, {x_6, x_8}}
     }
+    SECTION("testMissingModelExt") {
+        config.solve.numModels = 0;
+        auto eq                = GENERATE(true, false);
+        CAPTURE(eq);
+        if (not eq) {
+            config.asp.noEq();
+        }
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              "x_9 :- not x_8.\n"
+              "x_13 :- not x_12.\n"
+              "x_17 :- not x_16.\n"
+              "x_12 :- x_22.\n"
+              "x_31 :- not x_9.\n"
+              "x_22 :- 4 {not x_9, x_26, not x_13, not x_15, not x_17, not x_19, x_12, x_14, x_16, x_18}.\n"
+              "x_26 :- not x_11.\n"
+              "x_27 :- not x_9.\n"
+              "x_27 :- x_12.\n"
+              "x_12 :- x_27, not x_31.\n");
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 2);
+    }
     SECTION("testDisjunctiveCleanupDroppedSat") {
         config.solve.numModels = 0;
         auto eq                = GENERATE(true, false);

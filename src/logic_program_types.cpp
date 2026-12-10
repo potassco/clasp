@@ -985,17 +985,16 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32_t* eqId) {
         return true;
     }
     // update body - compute old hash value
-    SharedContext& ctx     = *prg.ctx();
-    uint32_t       oldHash = 0;
-    Weight_t       bound   = this->bound();
-    Weight_t*      jw      = hasWeights() ? sumData()->weights : nullptr;
-    Literal*       lits    = this->lits();
-    Literal*       j       = lits;
-    AtomState&     todo    = prg.atomState();
-    Var_t          a;
-    int            todos = 0;
+    auto& ctx     = *prg.ctx();
+    auto  oldHash = 0u;
+    auto  bound   = this->bound();
+    auto* jw      = hasWeights() ? sumData()->weights : nullptr;
+    auto* lits    = this->lits();
+    auto* j       = lits;
+    auto& todo    = prg.atomState();
+    int   todos   = 0;
     for (Literal *it = j, *end = j + size(); it != end; ++it) {
-        a          = it->var();
+        auto a     = it->var();
         bool isEq  = a != prg.getRootId(a);
         oldHash   += hashLit(*it);
         if (isEq) {
@@ -1019,7 +1018,9 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32_t* eqId) {
             }
             prg.getAtom(a)->removeDep(id(), not it->sign());
         }
-        else if (not mark || not ctx.marked(aLit)) {
+        else if (auto eqPos = id_max;
+                 not mark || not ctx.marked(aLit) ||
+                 (it->sign() && type() != BodyType::normal && not lits[eqPos = findLit(prg, aLit)].sign())) {
             if (mark) {
                 ctx.mark(aLit);
             }
@@ -1033,7 +1034,9 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32_t* eqId) {
             }
         }
         else { // body contains aLit more than once
-            auto eqPos   = not it->sign() || type() != BodyType::normal ? findLit(prg, aLit) : id_max;
+            if (eqPos == id_max && (not it->sign() || type() != BodyType::normal)) {
+                eqPos = findLit(prg, aLit);
+            }
             auto remEdge = not isEq;
             if (not it->sign() && lits[eqPos].sign()) { // keep positive dependencies
                 if (isEq && not todo.inBody(*it)) {     // remember to add edge for new goal later
@@ -1095,7 +1098,7 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32_t* eqId) {
             }
             continue;
         }
-        a = lits[i].var();
+        auto a = lits[i].var();
         if (todos && todo.inBody(lits[i])) {
             prg.getAtom(a)->addDep(id(), not lits[i].sign());
             todo.clearBody(lits[i]);
