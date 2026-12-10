@@ -440,6 +440,18 @@ TEST_CASE("Cardinality constraints", "[constraint][pb][asp]") {
             }
         }
     }
+    SECTION("removeWatchBug") {
+        lits.clear();
+        lits.assign({d, ~a, ~b, ~c, d, e});
+        REQUIRE(newCardinalityConstraint(ctx, lits, 2));
+        lits.assign({e, ~a, ~b, ~c, d, e});
+        REQUIRE(newCardinalityConstraint(ctx, lits, 4));
+        lits.assign({a, ~a, ~b, ~c, d, e});
+        REQUIRE(newCardinalityConstraint(ctx, lits, 3));
+        ctx.endInit();
+        ctx.master()->force(d);
+        REQUIRE(ctx.master()->propagate());
+    }
 }
 
 TEST_CASE("Weight constraints", "[constraint][pb][asp]") {

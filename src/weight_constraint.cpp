@@ -311,6 +311,11 @@ WeightConstraint::WeightConstraint(Solver& s, SharedContext* ctx, Literal con, c
         if (hasW) { // followed by weight if necessary
             *p++ = Literal::fromRep(static_cast<uint32_t>(weight));
         }
+        if (lit.var() == con.var() && watched_ == both_active) {
+            // Disable watch optimization for cyclic constraints. Otherwise, we could remove a watch for `lit`
+            // while propagating `con` thereby breaking the solver's watch-list.
+            --watched_;
+        }
         addWatch(s, j, ftb_bfb); // watches  lits[idx]
         addWatch(s, j, ffb_btb); // watches ~lits[idx]
         if (ctx) {
@@ -510,7 +515,10 @@ auto WeightConstraint::propagateImpl(Solver& s, Literal p, uint32_t data) -> Pro
     }
     if (idx == 0 && level <= s.rootLevel() && watched_ == both_active) {
         watched_ = c;
-        for (auto i : irange(1u, size())) { s.removeWatch(lit(i, c), this); }
+        for (auto i : irange(1u, size())) {
+            POTASSCO_ASSERT(lit(i, c) != p, "don't break the solver's watch list");
+            s.removeWatch(lit(i, c), this);
+        }
     }
     // the constraint is not yet satisfied; update it and
     // check if we can now propagate any literals.
