@@ -267,6 +267,13 @@ TEST_CASE("Rule transformation", "[asp][rule]") {
     SECTION("testChoiceRuleEmpty") {
         prg.setExtendedRuleMode(LogicProgram::mode_transform_choice);
         prg.addRule(HeadType::choice, {}, {});
+        prg.endProgram();
+        REQUIRE(0u == prg.stats.rules[1][RuleStats::choice]);
+    }
+    SECTION("testTwoEmptyChoices") {
+        prg.setExtendedRuleMode(LogicProgram::mode_transform_choice);
+        lpAdd(prg, "{}.\n{}.\n");
+        prg.endProgram();
         REQUIRE(0u == prg.stats.rules[1][RuleStats::choice]);
     }
     SECTION("testChoiceRuleOneHead") {
@@ -312,12 +319,16 @@ TEST_CASE("Rule transformation", "[asp][rule]") {
 
         lpAdd(prg, "a :- 3 {b = 2}.");
         REQUIRE(0u == prg.stats.rules[0].sum());
+        prg.endProgram();
+        REQUIRE(0u == prg.stats.rules[1].sum());
     }
     SECTION("testDegeneratedConstraintRule") {
         prg.setExtendedRuleMode(LogicProgram::mode_transform);
         lpAdd(prg, "{b, c, d}."
                    "a :- 3 { b, c, d }.");
+        prg.endProgram();
         REQUIRE(0u == prg.stats.bodies[0][to_underlying(BodyType::count)]);
+        REQUIRE(0u == prg.stats.bodies[1][to_underlying(BodyType::count)]);
     }
     SECTION("testBoundEqOneExp") {
         prg.setExtendedRuleMode(LogicProgram::mode_transform_weight);

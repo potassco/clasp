@@ -1336,7 +1336,8 @@ bool LogicProgram::assignValue(PrgHead* h, Val_t v, PrgEdge reason) {
 
 bool LogicProgram::handleNatively(const Rule& r) const {
     auto mode = opts_.erMode;
-    if (mode == mode_native || (r.normal() && r.ht == HeadType::disjunctive)) {
+    if (mode == mode_native || (r.normal() && r.ht == HeadType::disjunctive) ||
+        (r.ht == HeadType::choice && std::empty(r.head))) {
         return true;
     }
     switch (mode) {
@@ -2322,7 +2323,7 @@ bool LogicProgram::simplifySum(HeadType ht, Potassco::AtomSpan head, const Potas
 // Pushes the given rule head to the body given in out.
 // Pre: Body literals are marked and lits is != 0 if body is a sum.
 bool LogicProgram::pushHead(HeadType ht, Potassco::AtomSpan head, Weight_t slack, RuleBuilder& out) {
-    bool sat = false, sum = out.bodyType() == BodyType::sum;
+    bool sat = head.empty() && ht == HeadType::choice, sum = out.bodyType() == BodyType::sum;
     out.start(ht);
     for (auto h : head) {
         auto fixed = validAtom(h) ? getAtom(h)->fixed() : value_free;
