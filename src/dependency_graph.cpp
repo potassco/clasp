@@ -705,7 +705,6 @@ void PrgDepGraph::NonHcfComponent::ComponentMap::addBodyConstraints(const Solver
         if (generator.isFalse(body.lit)) {
             continue;
         }
-        POTASSCO_CHECK_PRE(not body.extended(), "Extended bodies not supported - use '--trans-ext=weight'");
         auto headSpan = body.heads();
         for (auto hIt = headSpan.begin(), hEnd = headSpan.end(); hIt != hEnd; ++hIt) {
             uint32_t hScc = *hIt ? dep.getAtom(*hIt).scc : dep.getAtom(hIt[1]).scc;
@@ -719,6 +718,7 @@ void PrgDepGraph::NonHcfComponent::ComponentMap::addBodyConstraints(const Solver
             // [fb(B) v ~up(a) V hp(o) for all o != a in B.disHead V up(b) for each b in B+ ^ C]
             cc.start().add(m.fb());
             if (body.scc == scc) { // add subgoals from same scc
+                POTASSCO_CHECK_PRE(not body.extended(), "Extended bodies not supported - use '--trans-ext=weight'");
                 for (const auto& x : body.predecessors(true)) {
                     MapIt_c atMapped = findAtom(x.id());
                     cc.add(atMapped->up());
