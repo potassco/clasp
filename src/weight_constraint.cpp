@@ -190,7 +190,10 @@ auto WeightConstraint::propagate(Solver& s, WeightLitsRep& rep, Literal w, uint3
         rep.reach = (rep.reach + (bnd - 1)) / bnd;
         for (uint32_t i = 0; i != rep.size && rep.lits[i].weight != 1; ++i) { rep.lits[i].weight = 1; }
     }
-    return value_free;
+    if (rep.open()) {
+        return value_free;
+    }
+    return rep.unsat() ? value_false : value_true;
 }
 
 auto WeightConstraint::doCreate(Solver& s, Literal w, WeightLitsRep& rep, CreateFlag flags) -> Result {

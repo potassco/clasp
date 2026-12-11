@@ -968,5 +968,12 @@ TEST_CASE("Weight constraints", "[constraint][pb][asp]") {
         REQUIRE(solver.isTrue(a));
         REQUIRE(solver.isTrue(body));
     }
+
+    SECTION("noCreateUnsat") {
+        wlits.assign({{b, 1}, {a, 2}});
+        auto* wc = WeightConstraint::create(solver, lit_false, wlits, 2, WeightConstraint::create_no_add).local;
+        REQUIRE(wc == nullptr);
+        REQUIRE(solver.isTrue(~a));
+    }
 }
 } // namespace Clasp::Test
