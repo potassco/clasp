@@ -329,7 +329,7 @@ bool Preprocessor::addDisjToUpper(PrgDisj* disj, PrgEdge support) {
         // add unseen atoms of disjunction to the upper closure
         support = PrgEdge::newEdge(*disj, PrgEdge::choice);
         for (auto a : disj->atoms()) {
-            if (PrgAtom* at = prg_->getAtom(a); at->relevant() && at->value() != value_false) {
+            if (PrgAtom* at = prg_->getAtom(a); at->relevant() && (at->value() != value_false || at->inUpper())) {
                 ok = at->inUpper() || addAtomToUpper(at, support);
                 at->addSupport(support);
                 if (not ok) {

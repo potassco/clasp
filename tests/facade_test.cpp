@@ -1621,6 +1621,22 @@ TEST_CASE("Facade", "[facade]") {
               "x_59 :- not x_3, x_31.\n");
         REQUIRE(libclasp.solve().unsat());
     }
+    SECTION("testBackpropDisjunctive") {
+        config.solve.numModels = 0;
+        auto backprop          = GENERATE(true, false);
+        CAPTURE(backprop);
+        if (backprop) {
+            config.asp.backpropagate();
+        }
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              "x_1|x_2 :- not x_3.\n"
+              "{x_2}.\n"
+              ":- x_4, x_2.\n"
+              "x_3 :- x_1.\n"
+              "x_4.\n");
+        REQUIRE(libclasp.solve().unsat());
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {
