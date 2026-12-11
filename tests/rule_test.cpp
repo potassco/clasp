@@ -622,6 +622,12 @@ TEST_CASE("Rule transformation", "[asp][rule]") {
             << "1 4 1 1 1\n";  // x_4 :- not a.
         REQUIRE(findSmodels(exp, prg));
     }
+    SECTION("testRecursive2") {
+        prg.start(ctx);
+        prg.setExtendedRuleMode(LogicProgram::mode_transform_scc);
+        lpAdd(prg, "x_1 :- 1 {x_1, not x_1}.\n");
+        REQUIRE_FALSE(prg.endProgram());
+    }
 }
 
 } // namespace Clasp::Test
