@@ -204,6 +204,7 @@ struct LogicProgram::IndexData {
     IndexMap disj; // hash -> disjunction id
     PrgAtom* eqTrue{nullptr};
     Atom_t   fact{0}; // first fact atom
+    Atom_t   con{0};  // first atom of a condition
     bool     distTrue{false};
 };
 
@@ -839,6 +840,9 @@ auto LogicProgram::newAtom() -> Atom_t {
 }
 Id_t LogicProgram::newCondition(Potassco::LitSpan cond) {
     CHECK_NOT_FROZEN();
+    if (not cond.empty() && (not index_->con || Potassco::atom(cond[0]) < index_->con)) {
+        index_->con = Potassco::atom(cond[0]);
+    }
     if (SRule meta; simplifyNormal(HeadType::disjunctive, {}, cond, rule_, meta)) {
         Rule r = rule_.rule();
         if (r.cond.empty()) {
@@ -2676,6 +2680,8 @@ auto LogicProgram::falseAtom() -> Atom_t {
 bool LogicProgram::extractCondition(Id_t cId, Potassco::LitVec& cond) const {
     cond.clear();
     if (cId == false_id || (frozen() && getLiteral(cId) == lit_false)) {
+        auto v = isAtom(cId) ? Potassco::atom(cId) : std::max(index_->con, 1u);
+        cond.assign({Potassco::neg(v), Potassco::lit(v)});
         return false;
     }
     if (not cId || isAtom(cId)) {
