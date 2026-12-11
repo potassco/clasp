@@ -259,9 +259,10 @@ auto Preprocessor::addBodyVar(uint32_t bodyId) -> PrgBody* {
                 auto dualAtom = getRootAtom(body->literal());
                 aEq           = dualAtom != var_max ? prg_->getAtom(dualAtom) : nullptr;
             }
+            assert(not aEq || aEq->literal() == body->literal());
             if (aEq && aEq->support().isBody()) {
                 auto rId = aEq->support().node();
-                if (PrgBody* r = prg_->getBody(rId); r && r->var() == aEq->var()) {
+                if (PrgBody* r = prg_->getBody(rId); r && r->literal() == aEq->literal()) {
                     mergeEqBodies(body, rId, false);
                 }
             }

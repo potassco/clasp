@@ -1637,6 +1637,25 @@ TEST_CASE("Facade", "[facade]") {
               "x_4.\n");
         REQUIRE(libclasp.solve().unsat());
     }
+    SECTION("testEqDfs") {
+        config.solve.numModels = 0;
+        auto dfs               = GENERATE(true, false);
+        CAPTURE(dfs);
+        if (dfs) {
+            config.asp.depthFirst();
+        }
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              " x_1|x_2.\n"
+              "x_1 :- x_3.\n"
+              "x_3.\n"
+              "x_4 :- not x_2.\n"
+              "x_2 :- x1, not x4.\n"
+              "x_2 :- x1, x4.\n"
+              "x_5 :- x_4.\n");
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 1);
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {
