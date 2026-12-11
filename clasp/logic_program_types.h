@@ -173,6 +173,10 @@ struct PrgEdge {
         // 28-bit node id, 2-bit node type, 2-bit edge type
         return {(id << 4u) | (Potassco::to_underlying(nt) << 2u) | eType};
     }
+    static constexpr bool isGamma(Type t) { return t & 1u; }
+    static constexpr auto makeType(Potassco::HeadType ht, bool gamma) -> Type {
+        return static_cast<Type>((Potassco::to_underlying(ht) << 1u) + static_cast<uint32_t>(gamma));
+    }
 
     template <typename NodeT>
     static constexpr auto newEdge(const NodeT& n, Type eType) -> PrgEdge {

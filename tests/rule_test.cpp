@@ -609,6 +609,19 @@ TEST_CASE("Rule transformation", "[asp][rule]") {
             << "8 2 1 2 1 0 7\n"; // a|b :- aux
         REQUIRE(findSmodels(exp, prg));
     }
+    SECTION("testRecursive") {
+        prg.start(ctx);
+        prg.setExtendedRuleMode(LogicProgram::mode_transform_scc);
+        lpAdd(prg, "{a} :- 2 {not b, b, not x_3}.\n"
+                   "b :- a.");
+        REQUIRE(prg.endProgram());
+        std::stringstream exp;
+        exp << "1 2 1 0 1\n"   // b :- a.
+            << "3 1 1 1 0 4\n" // {a} :- x_4.
+            << "1 4 1 0 1\n"   // x_4 :- a.
+            << "1 4 1 1 1\n";  // x_4 :- not a.
+        REQUIRE(findSmodels(exp, prg));
+    }
 }
 
 } // namespace Clasp::Test

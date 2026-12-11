@@ -1641,7 +1641,7 @@ void LogicProgram::freezeTheory() {
 POTASSCO_WARNING_PUSH()
 POTASSCO_WARNING_IGNORE_GNU("-Wnon-virtual-dtor") // Base class dtor is protected and therefore non-virtual is safe.
 struct LogicProgram::DlpTr final : RuleTransform::ProgramAdapter {
-    DlpTr(LogicProgram* x, EdgeType et) : self(x), type(et), scc(PrgNode::scc_triv) {}
+    DlpTr(LogicProgram* x, EdgeType e) : self(x), scc(PrgNode::scc_triv), gamma(PrgEdge::isGamma(e)) {}
     auto newAtom() -> Atom_t override {
         Atom_t   x = self->newAtom();
         PrgAtom* a = self->getAtom(x);
@@ -1658,12 +1658,12 @@ struct LogicProgram::DlpTr final : RuleTransform::ProgramAdapter {
         if (not self->simplifyRule(r, rule, meta)) {
             return;
         }
-        bool     gamma = type == PrgEdge::gamma;
-        Rule     rs    = rule.rule();
-        PrgAtom* a     = self->getAtom(rs.head[0]);
-        PrgBody* body  = self->assignBodyFor(rs, meta, gamma);
+        Rule     rs   = rule.rule();
+        PrgAtom* a    = self->getAtom(rs.head[0]);
+        PrgBody* body = self->assignBodyFor(rs, meta, gamma);
+        auto     et   = PrgEdge::makeType(rs.ht, gamma);
         if (body->value() != value_false && not body->hasHead(a, PrgEdge::normal)) {
-            body->addHead(a, type);
+            body->addHead(a, et);
             self->stats.gammas += static_cast<uint32_t>(gamma);
         }
     }
@@ -1683,10 +1683,10 @@ struct LogicProgram::DlpTr final : RuleTransform::ProgramAdapter {
         }
     }
     LogicProgram* self;
-    EdgeType      type;
     uint32_t      scc;
     VarVec        atoms;
     RuleBuilder   rule;
+    bool          gamma;
 };
 POTASSCO_WARNING_POP()
 
@@ -1889,9 +1889,8 @@ void LogicProgram::prepareComponents(const SccMap& hccs) {
             for (auto head : heads) {
                 body->removeHead(getAtom(head.node()), head.type());
                 if (h != head.node()) {
-                    ht      = not isChoice(head.type()) ? HeadType::disjunctive : HeadType::choice;
-                    h       = head.node();
-                    tr.type = ht == HeadType::disjunctive ? PrgEdge::normal : PrgEdge::choice;
+                    ht = not isChoice(head.type()) ? HeadType::disjunctive : HeadType::choice;
+                    h  = head.node();
                     tr.addRule(Rule::normal(ht, Potassco::toSpan(h), temp.body()));
                 }
             }

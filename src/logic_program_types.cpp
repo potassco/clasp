@@ -120,8 +120,8 @@ auto RuleTransform::transform(const Rule& r, Strategy s) -> uint32_t {
         Atom_t h   = not r.head.empty() ? r.head[0] : 0;
         bool   aux = r.ht == HeadType::choice || size(r.head) > 1;
         if (aux) {
-            h                  = impl_->newAtom();
-            Potassco::Lit_t bl = Potassco::lit(h);
+            h       = impl_->newAtom();
+            auto bl = Potassco::lit(h);
             (void) impl_->addRule(r.ht, r.head, Potassco::toSpan(bl));
         }
         return static_cast<uint32_t>(aux) + impl_->transform(h, r.agg.bound, r.agg.lits, s);
