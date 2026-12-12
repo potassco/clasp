@@ -1059,7 +1059,7 @@ bool LogicProgram::assignValue(PrgAtom* a, ValueRep v, PrgEdge reason) {
 	ValueRep old = a->value();
 	if (old == value_weak_true && v != value_weak_true) old = value_free;
 	if (!a->assignValue(v)) { setConflict(); return false; }
-	if (old == value_free)  { propQ_.push_back(a->id());  }
+	if (old == value_free)  { assert(validAtom(a->id())); propQ_.push_back(a->id());  }
 	if (v == value_false) {
 		atomState_.set(a->id(), AtomState::false_flag);
 	}
@@ -1074,7 +1074,7 @@ bool LogicProgram::assignValue(PrgHead* h, ValueRep v, PrgEdge reason) {
 
 bool LogicProgram::handleNatively(const Rule& r) const {
 	ExtendedRuleMode m = opts_.erMode;
-	if (m == mode_native || (r.normal() && r.ht == Head_t::Disjunctive)) {
+	if (m == mode_native || (r.normal() && r.ht == Head_t::Disjunctive) || (r.ht == Head_t::Choice && empty(r.head))) {
 		return true;
 	}
 	else if (m == mode_transform_integ || m == mode_transform_scc || m == mode_transform_nhcf) {
@@ -1359,7 +1359,7 @@ bool LogicProgram::TFilter::operator()(const Potassco::TheoryAtom& a) const {
 	return !at->frozen();
 }
 struct LogicProgram::DlpTr : public RuleTransform::ProgramAdapter {
-	DlpTr(LogicProgram* x, EdgeType et) : self(x), type(et), scc(PrgNode::noScc) {}
+	DlpTr(LogicProgram* x, EdgeType et) : self(x), scc(PrgNode::noScc), gamma(et == PrgEdge::Gamma) {}
 	virtual Atom_t newAtom() {
 		Atom_t x   = self->newAtom();
 		PrgAtom* a = self->getAtom(x);
@@ -1372,13 +1372,19 @@ struct LogicProgram::DlpTr : public RuleTransform::ProgramAdapter {
 	virtual void addRule(const Rule& r) {
 		SRule meta;
 		if (!self->simplifyRule(r, rule, meta)) { return; }
-		bool gamma = type == PrgEdge::Gamma;
 		Rule rs = rule.rule();
-		PrgAtom* a = self->getAtom(rs.head[0]);
-		PrgBody* B = self->assignBodyFor(rs, meta, type, gamma);
-		if (B->value() != value_false && !B->hasHead(a, PrgEdge::Normal)) {
-			B->addHead(a, type);
-			self->stats.gammas += uint32(gamma);
+		assert(!empty(rs.head) || rs.ht == Head_t::Disjunctive);
+		EdgeType e = static_cast<EdgeType>((rs.ht == Head_t::Disjunctive ? PrgEdge::Normal : PrgEdge::Choice) | gamma);
+		PrgBody* B = self->assignBodyFor(rs, meta, e, gamma != 0);
+		if (!empty(rs.head)) {
+			PrgAtom* a = self->getAtom(rs.head[0]);
+			if (B->value() != value_false && !B->hasHead(a, PrgEdge::Normal)) {
+				B->addHead(a, e);
+				self->stats.gammas += gamma;
+			}
+		}
+		else if (!B->assignValue(value_false) || !B->propagateValue(*self, true)) {
+			self->setConflict();
 		}
 	}
 	void assignAuxAtoms() {
@@ -1394,10 +1400,10 @@ struct LogicProgram::DlpTr : public RuleTransform::ProgramAdapter {
 		}
 	}
 	LogicProgram* self;
-	EdgeType      type;
-	uint32        scc;
 	VarVec        atoms;
 	RuleBuilder   rule;
+	uint32        scc;
+	uint32        gamma;
 };
 
 // replace disjunctions with gamma (shifted) and delta (component-shifted) rules
@@ -1578,7 +1584,6 @@ void LogicProgram::prepareComponents() {
 				if (h != hIt->node()) {
 					ht = !isChoice(hIt->type()) ? Head_t::Disjunctive : Head_t::Choice;
 					h  = hIt->node();
-					tr.type = ht == Head_t::Disjunctive ? PrgEdge::Normal : PrgEdge::Choice;
 					tr.addRule(Rule::normal(ht, Potassco::toSpan(&h, 1), Potassco::toSpan(&aux, 1)));
 				}
 			}
@@ -1789,7 +1794,7 @@ PrgAtom* LogicProgram::resize(Atom_t atomId) {
 }
 
 bool LogicProgram::propagate(bool backprop) {
-	assert(frozen());
+	assert(frozen() && !hasConflict());
 	bool oldB = opts_.backprop != 0;
 	opts_.backprop = backprop;
 	for (VarVec::size_type i = 0; i != propQ_.size(); ++i) {
@@ -1948,7 +1953,7 @@ bool LogicProgram::simplifySum(Head_t ht, const Potassco::AtomSpan& head, const 
 bool LogicProgram::pushHead(Head_t ht, const Potassco::AtomSpan& head, weight_t slack, RuleBuilder& out) {
 	const uint8 ignoreMask = AtomState::false_flag|AtomState::head_flag;
 	uint32 hs = 0;
-	bool sat = false, sum = out.bodyType() == Body_t::Sum;
+	bool sat = empty(head) && ht == Head_t::Choice, sum = out.bodyType() == Body_t::Sum;
 	out.start(ht);
 	for (Potassco::AtomSpan::iterator it = Potassco::begin(head), end = Potassco::end(head); it != end; ++it) {
 		if (!atomState_.isSet(*it, AtomState::simp_mask)) {
@@ -2292,7 +2297,13 @@ Atom_t LogicProgram::falseAtom() {
 
 bool LogicProgram::extractCondition(Id_t id, Potassco::LitVec& out) const {
 	out.clear();
-	if (id == Clasp::Asp::falseId || (frozen() && getLiteral(id) == lit_false())) { return false; }
+	if (id == Clasp::Asp::falseId || (frozen() && getLiteral(id) == lit_false())) {
+		Var a = !id || id == Clasp::Asp::falseId || !isAtom(id) ? 1u : id;
+		POTASSCO_ASSERT(validAtom(a));
+		out.push_back(Potassco::lit(a));
+		out.push_back(Potassco::neg(a));
+		return false;
+	}
 	if (!id || isAtom(id)) {
 		out.assign(id != 0, Potassco::lit(id));
 		return true;

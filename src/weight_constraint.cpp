@@ -276,6 +276,11 @@ WeightConstraint::WeightConstraint(Solver& s, SharedContext* ctx, Literal W, con
 		*p++ = x->first;                         // store constraint literal
 		w    = x->second;                        // followed by weight
 		if (hasW) *p++= Literal::fromRep(w);     // if necessary
+		if (x->first.var() == W.var() && watched_ == NOT_ACTIVE) {
+			// Disable watch optimization for cyclic constraints. Otherwise, we could remove a watch for `lit`
+			// while propagating `con` thereby breaking the solver's watch-list.
+			--watched_;
+		}
 		addWatch(s, j, FTB_BFB);                 // watches  lits[idx]
 		addWatch(s, j, FFB_BTB);                 // watches ~lits[idx]
 		if (ctx) ctx->setFrozen(h->var(), true); // exempt from variable elimination
@@ -450,6 +455,7 @@ Constraint::PropResult WeightConstraint::propagate(Solver& s, Literal p, uint32&
 	if (idx == 0 && level <= s.rootLevel() && watched_ == 3u) {
 		watched_ = c;
 		for (uint32 i = 1, end = size(); i != end; ++i) {
+			POTASSCO_ASSERT(lit(i, c) != p, "don't break the solver's watch list");
 			s.removeWatch(lit(i, c), this);
 		}
 	}

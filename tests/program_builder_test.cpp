@@ -1200,6 +1200,9 @@ TEST_CASE("Logic program", "[asp]") {
 		REQUIRE((lp.endProgram() && ctx.endInit()));
 		REQUIRE(lp.getLiteral(c1) == lit_false());
 		REQUIRE_THROWS_AS(solverLiteral(lp, c1), std::logic_error);
+		Potassco::LitVec ext;
+		REQUIRE_FALSE(lp.extractCondition(c1, ext));
+		REQUIRE_NOTHROW(ext.at(0) + ext.at(1) == 0);
 	}
 	SECTION("testMakeInvalidCondition") {
 		lp.start(ctx);

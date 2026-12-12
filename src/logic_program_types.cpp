@@ -869,7 +869,8 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32* eqId) {
 	AtomState& todo    = prg.atomState();
 	Var a;
 	bool mark, isEq;
-	int todos = 0;
+	int todos  = 0;
+	bool isExt = type() != Body_t::Normal;
 	for (Literal* it = j, *end = j + size(); it != end; ++it) {
 		a       = it->var();
 		isEq    = a != prg.getRootId(a);
@@ -882,6 +883,7 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32* eqId) {
 		Literal aLit = it->sign() ? ~prg.getAtom(a)->literal() : prg.getAtom(a)->literal();
 		ValueRep v   = prg.getAtom(a)->value();
 		mark         = strong || prg.getAtom(a)->hasVar();
+		Id_t eqPos   = idMax;
 		if (strong && !prg.getAtom(a)->hasVar()) {
 			v = value_false;
 		}
@@ -895,7 +897,7 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32* eqId) {
 			}
 			prg.getAtom(a)->removeDep(id(), !it->sign());
 		}
-		else if (!mark || !ctx.marked(aLit)) {
+		else if (!mark || !ctx.marked(aLit) || (it->sign() && isExt && !lits[eqPos = findLit(prg, aLit)].sign())) {
 			if (mark) { ctx.mark(aLit); }
 			if (isEq) { // remember to add edge for new goal later
 				todo.addToBody(Literal(*it));
@@ -905,21 +907,23 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32* eqId) {
 			if (jw) { *jw++ = weight(uint32(it - lits)); }
 		}
 		else { // body contains aLit more than once
-			uint32 pos     = !it->sign() || type() != Body_t::Normal ? findLit(prg, aLit) : UINT32_MAX;
+			if (eqPos == idMax && (!it->sign() || isExt)) {
+				eqPos = findLit(prg, aLit);
+			}
 			bool   remEdge = !isEq;
-			if (!it->sign() && lits[pos].sign())  { // keep positive dependencies
+			if (!it->sign() && lits[eqPos].sign())  { // keep positive dependencies
 				if (isEq && !todo.inBody(*it)) { // remember to add edge for new goal later
 					todo.addToBody(*it);
 					++todos;
 				}
-				std::swap(lits[pos], *it); // *it is now the old edge which must be removed
+				std::swap(lits[eqPos], *it); // *it is now the old edge which must be removed
 				remEdge = true;
 			}
 			if (remEdge) { // remove duplicate edge
 				if (todo.inBody(*it)) { todo.clearBody(*it); --todos;}
 				else                  { prg.getAtom(it->var())->removeDep(id(), !it->sign()); }
 			}
-			if (type() != Body_t::Normal) { // merge subgoal
+			if (isExt) { // merge subgoal
 				if (!jw) {
 					SumData* sum = SumData::create(size(), this->bound(), this->sumW());
 					std::fill_n(sum->weights, size(), w = 1);
@@ -928,8 +932,7 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32* eqId) {
 					jw    = sum->weights + (it - lits);
 				}
 				else { w = weight(uint32(it - lits)); }
-				assert(pos != UINT32_MAX);
-				sumData()->weights[pos] += w;
+				sumData()->weights[eqPos] += w;
 			}
 			else { // ignore if normal
 				--bound;

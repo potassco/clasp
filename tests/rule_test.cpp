@@ -227,11 +227,18 @@ TEST_CASE("Rule transformation", "[asp][rule]") {
 	LogicProgram  prg;
 	RuleBuilder   rule;
 	prg.start(ctx, LogicProgram::AspOptions().noEq().noScc());
-	for (Var v; (v = prg.newAtom()) != 7;) { ; }
+	while (prg.newAtom() != 7) { }
 
 	SECTION("testChoiceRuleEmpty") {
 		prg.setExtendedRuleMode(LogicProgram::mode_transform_choice);
 		prg.addRule(Head_t::Choice, Potassco::toSpan<Atom_t>(), Potassco::toSpan<Potassco::Lit_t>());
+		prg.endProgram();
+		REQUIRE(0u == prg.stats.rules[1][RuleStats::Choice]);
+	}
+	SECTION("testTwoEmptyChoices") {
+		prg.setExtendedRuleMode(LogicProgram::mode_transform_choice);
+		lpAdd(prg, "{}.\n{}.\n");
+		prg.endProgram();
 		REQUIRE(0u == prg.stats.rules[1][RuleStats::Choice]);
 	}
 	SECTION("testChoiceRuleOneHead") {
@@ -277,13 +284,17 @@ TEST_CASE("Rule transformation", "[asp][rule]") {
 
 		lpAdd(prg, "a :- 3 {b = 2}.");
 		REQUIRE(0u == prg.stats.rules[0].sum());
+		prg.endProgram();
+		REQUIRE(0u == prg.stats.rules[1].sum());
 	}
 	SECTION("testDegeneratedConstraintRule") {
 		prg.setExtendedRuleMode(LogicProgram::mode_transform);
 		lpAdd(prg,
 			"{b, c, d}."
 			"a :- 3 { b, c, d }.");
+		prg.endProgram();
 		REQUIRE(0u == prg.stats.bodies[0][Body_t::Count]);
+		REQUIRE(0u == prg.stats.bodies[1][Body_t::Count]);
 	}
 	SECTION("testBoundEqOneExp") {
 		prg.setExtendedRuleMode(LogicProgram::mode_transform_weight);
@@ -559,6 +570,25 @@ TEST_CASE("Rule transformation", "[asp][rule]") {
 			<< "1 7 2 0 3 6 \n"   // aux :- c, f
 			<< "8 2 1 2 1 0 7\n"; // a|b :- aux
 		REQUIRE(findSmodels(exp, prg));
+	}
+	SECTION("testRecursive") {
+		prg.start(ctx);
+		prg.setExtendedRuleMode(LogicProgram::mode_transform_scc);
+		lpAdd(prg, "{a} :- 2 {not b, b, not x_3}.\n"
+			"b :- a.");
+		REQUIRE(prg.endProgram());
+		std::stringstream exp;
+		exp << "1 2 1 0 1\n"   // b :- a.
+			<< "3 1 1 1 0 4\n" // {a} :- x_4.
+			<< "1 4 1 0 1\n"   // x_4 :- a.
+			<< "1 4 1 1 1\n";  // x_4 :- not a.
+		REQUIRE(findSmodels(exp, prg));
+	}
+	SECTION("testRecursive2") {
+		prg.start(ctx);
+		prg.setExtendedRuleMode(LogicProgram::mode_transform_scc);
+		lpAdd(prg, "x_1 :- 1 {x_1, not x_1}.\n");
+		REQUIRE_FALSE(prg.endProgram());
 	}
 }
 

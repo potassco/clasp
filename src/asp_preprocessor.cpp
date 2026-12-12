@@ -151,7 +151,7 @@ bool Preprocessor::classifyProgram(const VarVec& supported) {
 
 ValueRep Preprocessor::simplifyClassifiedProgram(const HeadRange& atoms, bool more, VarVec& supported) {
 	ValueRep res = value_true, simp;
-	if (!prg_->propagate()) { return value_false; }
+	if (!prg_->hasConflict() && !prg_->propagate()) { return value_false; }
 	supported.clear();
 	// simplify supports
 	for (uint32 i = 0; i != prg_->numBodies(); ++i) {
@@ -168,7 +168,7 @@ ValueRep Preprocessor::simplifyClassifiedProgram(const HeadRange& atoms, bool mo
 			res = value_free;
 		}
 	}
-	if (!prg_->propagate()) { return value_false; }
+	if (prg_->hasConflict() || !prg_->propagate()) { return value_false; }
 	PrgEdge noSup = PrgEdge::noEdge();
 	for (LogicProgram::VarIter it = prg_->unfreeze_begin(), end = prg_->unfreeze_end(); it != end; ++it) {
 		PrgAtom* a = prg_->getAtom(*it);
@@ -191,7 +191,7 @@ ValueRep Preprocessor::simplifyClassifiedProgram(const HeadRange& atoms, bool mo
 			}
 		}
 	}
-	if (!prg_->propagate()) { res = value_false; }
+	if (prg_->hasConflict() || !prg_->propagate()) { return value_false; }
 	return res;
 }
 
@@ -227,10 +227,11 @@ PrgBody* Preprocessor::addBodyVar(Var bodyId) {
 				Var dualAtom = getRootAtom(body->literal());
 				aEq = dualAtom != varMax ? prg_->getAtom(dualAtom) : 0;
 			}
+			assert(!aEq || aEq->literal() == body->literal());
 			if (aEq && aEq->supports() && aEq->supps_begin()->isBody()) {
 				rId = aEq->supps_begin()->node();
 				r   = prg_->getBody(rId);
-				if (r && r->var() == aEq->var()) {
+				if (r && r->literal() == aEq->literal()) {
 					mergeEqBodies(body, rId, false);
 				}
 			}

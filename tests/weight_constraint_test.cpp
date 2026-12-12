@@ -332,6 +332,23 @@ TEST_CASE("Cardinality constraints", "[constraint][pb][asp]") {
 		solver.popRootLevel(1);
 		REQUIRE(nw3 == solver.numWatches(lits[3]) + solver.numWatches(~lits[3]));
 	}
+	SECTION("removeWatchBug") {
+		lits.clear();
+		lits.push_back(d);
+		lits.push_back(~a);
+		lits.push_back(~b);
+		lits.push_back(~c);
+		lits.push_back(d);
+		lits.push_back(e);
+		REQUIRE(newCardinalityConstraint(ctx, lits, 2));
+		lits[0] = e;
+		REQUIRE(newCardinalityConstraint(ctx, lits, 4));
+		lits[0] = a;
+		REQUIRE(newCardinalityConstraint(ctx, lits, 3));
+		ctx.endInit();
+		ctx.master()->force(d);
+		REQUIRE(ctx.master()->propagate());
+	}
 }
 TEST_CASE("Weight constraints", "[constraint][pb][asp]") {
 	SharedContext ctx;
@@ -752,6 +769,14 @@ TEST_CASE("Weight constraints", "[constraint][pb][asp]") {
 		REQUIRE(rep.reach == 2);
 		REQUIRE(rep.lits[0].second == 1);
 		REQUIRE(rep.lits[1].second == 1);
+	}
+	SECTION("noCreateUnsat") {
+		wlits.clear();
+		wlits.push_back(WeightLiteral(b, 1));
+		wlits.push_back(WeightLiteral(a, 2));
+		WeightConstraint* wc = WeightConstraint::create(solver, lit_false(), wlits, 2, WeightConstraint::create_no_add).first();
+		REQUIRE_FALSE(wc);
+		REQUIRE(solver.isTrue(~a));
 	}
 }
 } }

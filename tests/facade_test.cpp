@@ -1186,7 +1186,7 @@ TEST_CASE("Facade", "[facade]") {
 		bool eq                = GENERATE(true, false);
 		CAPTURE(eq);
 		if (!eq) {
-		config.asp.noEq();
+			config.asp.noEq();
 		}
 		Clasp::Asp::LogicProgram& asp = libclasp.startAsp(config, false);
 		lpAdd(asp, //
@@ -1203,12 +1203,34 @@ TEST_CASE("Facade", "[facade]") {
 		REQUIRE(libclasp.solve().sat());
 		CHECK(libclasp.summary().numEnum == 3); // {{x_7}, {x_6, x_7}, {x_6, x_8}}
 	}
+	SECTION("testMissingModelExt") {
+		config.solve.numModels = 0;
+		bool eq                = GENERATE(true, false);
+		CAPTURE(eq);
+		if (!eq) {
+			config.asp.noEq();
+		}
+		Clasp::Asp::LogicProgram& asp = libclasp.startAsp(config, false);
+		lpAdd(asp, //
+			"x_9 :- not x_8.\n"
+			"x_13 :- not x_12.\n"
+			"x_17 :- not x_16.\n"
+			"x_12 :- x_22.\n"
+			"x_31 :- not x_9.\n"
+			"x_22 :- 4 {not x_9, x_26, not x_13, not x_15, not x_17, not x_19, x_12, x_14, x_16, x_18}.\n"
+			"x_26 :- not x_11.\n"
+			"x_27 :- not x_9.\n"
+			"x_27 :- x_12.\n"
+			"x_12 :- x_27, not x_31.\n");
+		REQUIRE(libclasp.solve().sat());
+		CHECK(libclasp.summary().numEnum == 2);
+	}
 	SECTION("testDisjunctiveCleanupDroppedSat") {
 		config.solve.numModels = 0;
 		bool eq                = GENERATE(true, false);
 		CAPTURE(eq);
 		if (!eq) {
-		config.asp.noEq();
+			config.asp.noEq();
 		}
 		Clasp::Asp::LogicProgram& asp = libclasp.startAsp(config, false);
 		lpAdd(asp, //
@@ -1225,6 +1247,68 @@ TEST_CASE("Facade", "[facade]") {
 		REQUIRE(libclasp.solve().sat());
 		CHECK(libclasp.summary().numEnum == 1);
 	}
+	SECTION("testNoInvalidPropagate") {
+		config.solve.numModels = 0;
+		bool eq                = GENERATE(true, false);
+		CAPTURE(eq);
+		if (!eq) {
+			config.asp.noEq();
+		}
+		Clasp::Asp::LogicProgram& asp = libclasp.startAsp(config, false);
+		lpAdd(asp, //
+			"{x_2}.\n"
+			"x_2 :- not x_26, x_27.\n"
+			"x_31 :- not x_26, x_30.\n"
+			"x_3 :- not x_26, x_32.\n"
+			"x_30.\n"
+			"x_61 :- not x_50.\n"
+			"x_62 :- not x_59.\n"
+			":- x_62.\n"
+			"x_72 :- not x_16.\n"
+			"x_73 :- not x_19.\n"
+			"x_27 :- x_72, x_73.\n"
+			"x_74 :- not x_22.\n"
+			"x_75 :- not x_25.\n"
+			"x_32 :- x_74, x_75.\n"
+			"x_50 :- not x_2, x_31.\n"
+			"x_59 :- not x_3, x_31.\n");
+		REQUIRE(libclasp.solve().unsat());
+    }
+    SECTION("testBackpropDisjunctive") {
+		config.solve.numModels = 0;
+		bool backprop          = GENERATE(true, false);
+		CAPTURE(backprop);
+		if (backprop) {
+			config.asp.backpropagate();
+		}
+		Clasp::Asp::LogicProgram& asp = libclasp.startAsp(config, false);
+		lpAdd(asp, //
+			"x_1|x_2 :- not x_3.\n"
+			"{x_2}.\n"
+			":- x_4, x_2.\n"
+			"x_3 :- x_1.\n"
+			"x_4.\n");
+		REQUIRE(libclasp.solve().unsat());
+    }
+    SECTION("testEqDfs") {
+		config.solve.numModels = 0;
+		bool dfs               = GENERATE(true, false);
+		CAPTURE(dfs);
+		if (dfs) {
+			config.asp.depthFirst();
+		}
+		Clasp::Asp::LogicProgram& asp = libclasp.startAsp(config, false);
+		lpAdd(asp, //
+			" x_1|x_2.\n"
+			"x_1 :- x_3.\n"
+			"x_3.\n"
+			"x_4 :- not x_2.\n"
+			"x_2 :- x1, not x4.\n"
+			"x_2 :- x1, x4.\n"
+			"x_5 :- x_4.\n");
+		REQUIRE(libclasp.solve().sat());
+		CHECK(libclasp.summary().numEnum == 1);
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {
