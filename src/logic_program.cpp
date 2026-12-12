@@ -1662,21 +1662,18 @@ struct LogicProgram::DlpTr final : RuleTransform::ProgramAdapter {
         if (not self->simplifyRule(r, rule, meta)) {
             return;
         }
-        if (Rule rs = rule.rule(); not rs.head.empty()) {
-            auto* body = self->assignBodyFor(rs, meta, gamma);
-            auto  et   = PrgEdge::makeType(rs.ht, gamma);
-            auto* a    = self->getAtom(rs.head[0]);
+        Rule rs = rule.rule();
+        POTASSCO_ASSERT(not rs.head.empty() || rs.ht == HeadType::disjunctive, "unexpected empty choice");
+        if (auto* body = self->assignBodyFor(rs, meta, gamma); not rs.head.empty()) {
+            auto  et = PrgEdge::makeType(rs.ht, gamma);
+            auto* a  = self->getAtom(rs.head[0]);
             if (body->value() != value_false && not body->hasHead(a, PrgEdge::normal)) {
                 body->addHead(a, et);
                 self->stats.gammas += static_cast<uint32_t>(gamma);
             }
         }
-        else if (rs.ht != HeadType::choice) {
-            // integrity constraint
-            if (auto* body = self->assignBodyFor(rs, meta, gamma);
-                not body->assignValue(value_false) || not body->propagateValue(*self, true)) {
-                self->setConflict();
-            }
+        else if (not body->assignValue(value_false) || not body->propagateValue(*self, true)) {
+            self->setConflict();
         }
     }
     void assignAuxAtoms() {
