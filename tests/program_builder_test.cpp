@@ -1508,10 +1508,10 @@ TEST_CASE("Logic program", "[asp]") {
             lp.endProgram();
             writeAspif(lp, str);
             REQUIRE(str.str() == "asp 2 0 0\n"
+                                 "1 0 1 3 0 0\n"  // c.
                                  "1 0 1 6 0 0\n"  // f.
                                  "1 0 1 7 0 0\n"  // g.
                                  "1 0 1 8 0 0\n"  // h.
-                                 "1 0 1 3 0 0\n"  // c.
                                  "1 1 1 5 0 0\n"  // {e}.
                                  "2 0 0\n"        // #minimize@0{}.
                                  "4 0 3 1 c\n"    // show c : c.
@@ -1539,6 +1539,7 @@ TEST_CASE("Logic program", "[asp]") {
                 REQUIRE(lp.ok());
                 writeAspif(lp, str);
                 REQUIRE(str.str() == "asp 2 0 0\n"
+                                     "1 0 1 3 0 0\n" // c.
                                      "1 0 1 6 0 0\n" // f.
                                      "1 0 1 7 0 0\n" // g.
                                      "1 0 1 8 0 0\n" // h.

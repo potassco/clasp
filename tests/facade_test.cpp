@@ -1656,6 +1656,47 @@ TEST_CASE("Facade", "[facade]") {
         REQUIRE(libclasp.solve().sat());
         CHECK(libclasp.summary().numEnum == 1);
     }
+    SECTION("testEqDfsBackprop") {
+        config.solve.numModels = 0;
+        config.asp.backpropagate();
+        auto dfs = GENERATE(false, true);
+        CAPTURE(dfs);
+        if (dfs) {
+            config.asp.depthFirst();
+        }
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              "x_1|x_2 :- x_3.\n"
+              "x_3 :- x_4.\n"
+              ":- 2 {x_4, x_1, x_2}.\n"
+              "{x_2;x_1}.\n"
+              "x_4.\n");
+        REQUIRE(libclasp.solve().unsat());
+    }
+    SECTION("testBackpropHeadToBodyAssertion") {
+        config.solve.numModels = 0;
+        config.asp.backpropagate();
+        auto backprop = GENERATE(false, true);
+        CAPTURE(backprop);
+        if (backprop) {
+            config.asp.backpropagate();
+        }
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              ":- x_1, not x_2.\n"
+              "x_3 :- x_2.\n"
+              "x_4 :- x_5.\n"
+              "x_4 :- x_6.\n"
+              "{x_1}.\n"
+              "x_6 :- not x_3.\n"
+              "x_7 :- not x_1.\n"
+              "x_2 :- x_7.\n"
+              "x_2 :- x_5.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 1);
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {

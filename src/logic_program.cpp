@@ -642,7 +642,7 @@ void LogicProgram::accept(Potassco::AbstractProgram& out, bool addPreamble) cons
     }
     // visit eq- and assigned atoms
     for (auto i : irange(startAtom(), size32(atoms_))) {
-        if (auto* atom = atoms_[i]; atom->eq()) {
+        if (auto* atom = atoms_[i]; atom->eq() || atom->isFact()) {
             auto head = Potassco::toSpan(i);
             if (auto body = Potassco::lit(getRootId(i)); isFact(Potassco::atom(body))) {
                 out.rule(HeadType::disjunctive, head, {});
@@ -651,15 +651,9 @@ void LogicProgram::accept(Potassco::AbstractProgram& out, bool addPreamble) cons
                 out.rule(HeadType::disjunctive, head, Potassco::toSpan(body));
             }
         }
-        else if (not atom->isFact() && atom->value() != value_free) {
-            auto body = Potassco::neg(i);
-            if (atoms_[i]->value() != value_false) {
-                out.rule(HeadType::disjunctive, {}, Potassco::toSpan(body));
-            }
-            else if (inProgram(i)) {
-                body = Potassco::neg(body);
-                out.rule(HeadType::disjunctive, {}, Potassco::toSpan(body));
-            }
+        else if (atom->value() != value_free && (atoms_[i]->value() != value_false || inProgram(i))) {
+            auto body = atoms_[i]->value() != value_false ? Potassco::neg(i) : Potassco::lit(i);
+            out.rule(HeadType::disjunctive, {}, Potassco::toSpan(body));
         }
     }
     // visit program rules
@@ -683,7 +677,7 @@ void LogicProgram::accept(Potassco::AbstractProgram& out, bool addPreamble) cons
                 if (h.isGamma() || (simp && not getHead(h)->hasVar())) {
                     continue;
                 }
-                if (h.isAtom() && h.node() && inProgram(h.node())) {
+                if (h.isAtom() && h.node() && inProgram(h.node()) && not isFact(h.node())) {
                     if (h.isNormal()) {
                         head   = h.node();
                         r.head = Potassco::toSpan(head);

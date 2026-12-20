@@ -74,7 +74,6 @@ bool Preprocessor::addToUpper(PrgHead* head, PrgEdge support) {
     if (not head->simplifySupports(*prg_, false)) {
         return false;
     }
-    assert(head->value() != value_false);
     head->assignVar(*prg_, support, eq());
     head->clearSupports();
     head->setInUpper(true);
@@ -300,6 +299,10 @@ bool Preprocessor::addHeadsToUpper(const PrgBody* body) {
             if (not head->inUpper()) {
                 // first time we see this head - assign var...
                 ok = atom ? addAtomToUpper(atom, support) : addDisjToUpper(node_cast<PrgDisj>(head), support);
+                if (body->value() == value_false) {
+                    assert(not body->hasHeads());
+                    break;
+                }
             }
             else if (head->support().isNormal()) {
                 PrgEdge source = head->support();
@@ -349,14 +352,13 @@ bool Preprocessor::addDisjToUpper(PrgDisj* disj, PrgEdge support) {
 // In case that a == a', we also mark all bodies containing a
 // for head simplification to detect rules like: a' :- a,B. and a' :- B,not a.
 bool Preprocessor::propagateAtomVar(PrgAtom* a, PrgEdge source) {
-    const auto aId   = a->id();
-    PrgAtom*   comp  = nullptr;
-    auto       value = a->value();
-    assert(value != value_false);
-    bool fullEq     = eq();
-    bool removeAtom = value == value_true;
-    bool removeNeg  = removeAtom || value == value_weak_true;
-    auto aLit       = a->literal();
+    const auto aId        = a->id();
+    PrgAtom*   comp       = nullptr;
+    auto       value      = a->value();
+    bool       fullEq     = eq();
+    bool       removeAtom = value == value_true;
+    bool       removeNeg  = removeAtom || value == value_weak_true;
+    auto       aLit       = a->literal();
     if (fullEq) {
         if (getRootAtom(aLit) == var_max) {
             setRootAtom(aLit, aId);

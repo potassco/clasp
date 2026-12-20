@@ -528,6 +528,11 @@ void PrgHead::clearSupports() {
 // different supporting literals in numDiffSupps.
 bool PrgHead::simplifySupports(LogicProgram& prg, bool strong, uint32_t* numDiffSupps) {
     uint32_t numLits = numSupports();
+    if (value() == value_false && numLits != 0) {
+        if (not backpropagate(prg, value_false, false)) {
+            return false;
+        }
+    }
     if (dirty_ == 1) {
         uint32_t choices = 0;
         dirty_           = 0;
