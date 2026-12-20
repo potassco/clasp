@@ -1004,148 +1004,158 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32_t* eqId) {
     if (sBody_ == 0) {
         return true;
     }
-    // update body - compute old hash value
-    auto& ctx     = *prg.ctx();
-    auto  oldHash = 0u;
-    auto  bound   = this->bound();
-    auto* jw      = hasWeights() ? sumData()->weights : nullptr;
-    auto* lits    = this->lits();
-    auto* j       = lits;
-    auto& todo    = prg.atomState();
-    int   todos   = 0;
-    auto  isExt   = type() != BodyType::normal;
-    for (Literal *it = j, *end = j + size(); it != end; ++it) {
-        auto a     = it->var();
-        bool isEq  = a != prg.getRootId(a);
-        oldHash   += hashLit(*it);
-        if (isEq) {
-            prg.getAtom(a)->removeDep(id(), not it->sign()); // remove old edge
-            *it = prg.getAtom(a)->eqGoal(it->sign());        // replace with eq goal
-            a   = it->var();                                 // and check it
-        }
-        Literal aLit = solverLiteral(prg, *it);
-        auto    v    = prg.getAtom(a)->value();
-        bool    mark = strong || prg.getAtom(a)->hasVar();
-        if (strong && not prg.getAtom(a)->hasVar()) {
-            v = value_false;
-        }
-        if (v == value_weak_true && it->sign()) {
-            v = value_true;
-        }
-        if (v == value_true || v == value_false) { // truth value is known - remove subgoal
-            if (v == trueValue(*it)) {
-                // subgoal is true: decrease necessary lower bound
-                bound -= weight(static_cast<uint32_t>(it - lits));
+    uint32_t oldHash[2] = {0u, 0u};
+    uint32_t newHash    = 0u;
+    auto&    ctx        = *prg.ctx();
+    bool     ok         = true;
+    for (auto& oh : oldHash) {
+        // update body - compute old hash value
+        auto  bound = this->bound();
+        auto* jw    = hasWeights() ? sumData()->weights : nullptr;
+        auto* lits  = this->lits();
+        auto* j     = lits;
+        auto& todo  = prg.atomState();
+        int   todos = 0;
+        auto  isExt = type() != BodyType::normal;
+        auto  dirty = false;
+        for (Literal *it = j, *end = j + size(); it != end; ++it) {
+            auto a     = it->var();
+            bool isEq  = a != prg.getRootId(a);
+            oh        += hashLit(*it);
+            if (isEq) {
+                prg.getAtom(a)->removeDep(id(), not it->sign()); // remove old edge
+                *it = prg.getAtom(a)->eqGoal(it->sign());        // replace with eq goal
+                a   = it->var();                                 // and check it
             }
-            prg.getAtom(a)->removeDep(id(), not it->sign());
-        }
-        else if (auto eqPos = id_max; not mark || not ctx.marked(aLit) ||
-                                      (it->sign() && isExt && not lits[eqPos = findLit(prg, aLit)].sign())) {
-            if (mark) {
-                ctx.mark(aLit);
+            Literal aLit = solverLiteral(prg, *it);
+            auto    v    = prg.getAtom(a)->value();
+            bool    mark = strong || prg.getAtom(a)->hasVar();
+            if (strong && not prg.getAtom(a)->hasVar()) {
+                v = value_false;
             }
-            assert(isEq || not todo.inBody(*it));
-            auto pos = static_cast<uint32_t>(it - lits);
-            if (isEq) { // remember to add edge for new goal later
-                if (not todo.inBody(*it)) {
-                    todo.addToBody(*it);
-                    ++todos;
+            if (v == value_weak_true && it->sign()) {
+                v = value_true;
+            }
+            if (v == value_true || v == value_false) { // truth value is known - remove subgoal
+                if (v == trueValue(*it)) {
+                    // subgoal is true: decrease necessary lower bound
+                    bound -= weight(static_cast<uint32_t>(it - lits));
                 }
-                else { // duplicate eq lit - merge
-                    assert(isExt);
-                    while (eqPos < pos && lits[eqPos] != *it) { ++eqPos; }
-                    jw = mergeWeights(jw, pos, eqPos);
-                    continue;
+                prg.getAtom(a)->removeDep(id(), not it->sign());
+            }
+            else if (auto eqPos = id_max; not mark || not ctx.marked(aLit) ||
+                                          (it->sign() && isExt && not lits[eqPos = findLit(prg, aLit)].sign())) {
+                if (mark) {
+                    ctx.mark(aLit);
+                }
+                assert(isEq || not todo.inBody(*it));
+                auto pos = static_cast<uint32_t>(it - lits);
+                if (isEq) { // remember to add edge for new goal later
+                    if (not todo.inBody(*it)) {
+                        todo.addToBody(*it);
+                        ++todos;
+                    }
+                    else { // duplicate eq lit - merge
+                        assert(isExt);
+                        while (eqPos < pos && lits[eqPos] != *it) { ++eqPos; }
+                        jw = mergeWeights(jw, pos, eqPos);
+                        continue;
+                    }
+                }
+                *j++ = *it; // copy literal and optionally weight
+                if (jw) {
+                    *jw++ = weight(pos);
+                }
+                if (eqPos != id_max) {
+                    dirty = true;
                 }
             }
-            *j++ = *it; // copy literal and optionally weight
-            if (jw) {
-                *jw++ = weight(pos);
+            else { // body contains aLit more than once
+                if (eqPos == id_max && (not it->sign() || isExt)) {
+                    eqPos = findLit(prg, aLit);
+                }
+                auto remEdge = not isEq;
+                if (not it->sign() && lits[eqPos].sign()) { // keep positive dependencies
+                    if (isEq && not todo.inBody(*it)) {     // remember to add edge for new goal later
+                        todo.addToBody(*it);
+                        ++todos;
+                    }
+                    std::swap(lits[eqPos], *it); // *it is now the old edge which must be removed
+                    remEdge = true;
+                }
+                if (remEdge) { // remove duplicate edge
+                    if (todo.inBody(*it)) {
+                        todo.clearBody(*it);
+                        --todos;
+                    }
+                    else {
+                        prg.getAtom(it->var())->removeDep(id(), not it->sign());
+                    }
+                }
+                if (isExt) { // merge subgoal
+                    jw = mergeWeights(jw, static_cast<uint32_t>(it - lits), eqPos);
+                }
+                else { // ignore if normal
+                    --bound;
+                }
             }
         }
-        else { // body contains aLit more than once
-            if (eqPos == id_max && (not it->sign() || isExt)) {
-                eqPos = findLit(prg, aLit);
+        // unmark atoms, compute new hash value,
+        // and restore pos | neg partition in case
+        // we changed some positive goals to negative ones
+        size_ = static_cast<uint32_t>(j - lits);
+        if (jw) {
+            jw = sumData()->weights;
+        }
+        Weight_t sumW = 0, reachW = 0;
+        for (uint32_t p = 0, n = size_, i, h; p < n;) {
+            if (not lits[p].sign()) {
+                h = hashLit(lits[i = p++]);
             }
-            auto remEdge = not isEq;
-            if (not it->sign() && lits[eqPos].sign()) { // keep positive dependencies
-                if (isEq && not todo.inBody(*it)) {     // remember to add edge for new goal later
-                    todo.addToBody(*it);
-                    ++todos;
+            else if (lits[n - 1].sign()) {
+                h = hashLit(lits[i = --n]);
+            }
+            else /* restore pos|neg order */ {
+                std::swap(lits[p], lits[n - 1]);
+                if (jw) {
+                    std::swap(jw[p], jw[n - 1]);
                 }
-                std::swap(lits[eqPos], *it); // *it is now the old edge which must be removed
-                remEdge = true;
+                continue;
             }
-            if (remEdge) { // remove duplicate edge
-                if (todo.inBody(*it)) {
-                    todo.clearBody(*it);
-                    --todos;
+            auto a = lits[i].var();
+            if (todos && todo.inBody(lits[i])) {
+                prg.getAtom(a)->addDep(id(), not lits[i].sign());
+                todo.clearBody(lits[i]);
+                --todos;
+            }
+            auto v  = prg.getAtom(a)->var();
+            auto w  = not jw ? 1 : jw[i];
+            sumW   += w;
+            reachW += w;
+            if (ctx.marked(posLit(v)) && ctx.marked(negLit(v))) {
+                // body contains aLit and ~aLit
+                if (not hasWeights()) {
+                    reachW -= 1;
                 }
                 else {
-                    prg.getAtom(it->var())->removeDep(id(), not it->sign());
+                    Literal  other = solverLiteral(prg, ~lits[i]);
+                    uint32_t pos   = findLit(prg, other);
+                    assert(pos != var_max && pos != i && jw);
+                    reachW -= std::min(w, jw[pos]);
                 }
             }
-            if (isExt) { // merge subgoal
-                jw = mergeWeights(jw, static_cast<uint32_t>(it - lits), eqPos);
-            }
-            else { // ignore if normal
-                --bound;
-            }
+            ctx.unmark(v);
+            newHash += h;
+        }
+        ok = normalize(prg, bound, sumW, reachW, newHash);
+        if (not ok || not isExt || type() != BodyType::normal || not dirty) {
+            break;
         }
     }
-    // unmark atoms, compute new hash value,
-    // and restore pos | neg partition in case
-    // we changed some positive goals to negative ones
-    size_ = static_cast<uint32_t>(j - lits);
-    if (jw) {
-        jw = sumData()->weights;
-    }
-    uint32_t newHash = 0;
-    Weight_t sumW = 0, reachW = 0;
-    for (uint32_t p = 0, n = size_, i, h; p < n;) {
-        if (not lits[p].sign()) {
-            h = hashLit(lits[i = p++]);
-        }
-        else if (lits[n - 1].sign()) {
-            h = hashLit(lits[i = --n]);
-        }
-        else /* restore pos|neg order */ {
-            std::swap(lits[p], lits[n - 1]);
-            if (jw) {
-                std::swap(jw[p], jw[n - 1]);
-            }
-            continue;
-        }
-        auto a = lits[i].var();
-        if (todos && todo.inBody(lits[i])) {
-            prg.getAtom(a)->addDep(id(), not lits[i].sign());
-            todo.clearBody(lits[i]);
-            --todos;
-        }
-        auto v  = prg.getAtom(a)->var();
-        auto w  = not jw ? 1 : jw[i];
-        sumW   += w;
-        reachW += w;
-        if (ctx.marked(posLit(v)) && ctx.marked(negLit(v))) {
-            // body contains aLit and ~aLit
-            if (not hasWeights()) {
-                reachW -= 1;
-            }
-            else {
-                Literal  other = solverLiteral(prg, ~lits[i]);
-                uint32_t pos   = findLit(prg, other);
-                assert(pos != var_max && pos != i && jw);
-                reachW -= std::min(w, jw[pos]);
-            }
-        }
-        ctx.unmark(v);
-        newHash += h;
-    }
-    bool ok = normalize(prg, bound, sumW, reachW, newHash);
     if (ok) {
         auto xId = id();
-        if (oldHash != newHash) {
-            xId = prg.update(this, oldHash, newHash);
+        if (oldHash[0] != newHash) {
+            xId = prg.update(this, oldHash[0], newHash);
         }
         if (eqId) {
             *eqId = xId != var_max ? xId : id();
@@ -1478,7 +1488,11 @@ bool PrgBody::addConstraints(const LogicProgram& prg, ClauseCreator& gc) {
                 gc.add(~li);
             }
         }
-        return taut || gc.end();
+        auto flags = ClauseCreator::clause_default_end_flags;
+        if (not taut && sBody_) {
+            flags |= ClauseCreator::clause_force_simplify;
+        }
+        return taut || gc.end(flags);
     }
     WeightLitVec lits;
     for (auto [idx, g] : Potassco::enumerate<uint32_t>(goals())) {

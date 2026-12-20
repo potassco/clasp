@@ -226,10 +226,10 @@ void PrgDepGraph::addSccs(const LogicProgram& prg, const AtomList& sccAtoms, Con
                     bId = relevantPrgBody(*ctx.master(), *prgBody) ? addBody(prg, scratch, *prgBody) : PrgNode::no_node;
                 }
                 else if (s.isDisj()) {
-                    auto* prgDis  = prg.getDisj(s.node());
-                    bId           = addDisj(prg, scratch, *prgDis);
-                    prop         |= AtomNode::property_in_disj;
-                    hccs.add(atom->scc());
+                    if (bId = addDisj(prg, scratch, *prg.getDisj(s.node())); bId != PrgNode::no_node) {
+                        prop |= AtomNode::property_in_disj;
+                        hccs.add(atom->scc());
+                    }
                 }
                 if (bId != PrgNode::no_node) {
                     if (not bodies_[bId].seen()) {
@@ -452,7 +452,9 @@ void PrgDepGraph::initBody(uint32_t id, VarView preds, VarView atHeads) {
 }
 
 auto PrgDepGraph::addDisj(const LogicProgram& prg, BodyScratch& scratch, PrgDisj& d) -> uint32_t {
-    assert(d.inUpper() && d.numSupports() == 1);
+    if (not d.inUpper() || d.support() == PrgEdge::noEdge()) {
+        return PrgNode::no_node;
+    }
     if (d.seen()) { // first time we see this disjunction
         auto* prgBody = prg.getBody(d.support().node());
         auto  bId     = PrgNode::no_node;

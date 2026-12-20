@@ -1722,6 +1722,67 @@ TEST_CASE("Facade", "[facade]") {
         REQUIRE(libclasp.solve().sat());
         CHECK(libclasp.summary().numEnum == 2);
     }
+    SECTION("testCountMergeTrMissing") {
+        config.solve.numModels = 0;
+        auto tr                = GENERATE(false, true);
+        CAPTURE(tr);
+        config.asp.ext(tr ? Asp::LogicProgram::mode_transform_dynamic : Asp::LogicProgram::mode_native);
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              "{x_1}.\n"
+              "{x_2}.\n"
+              "x_3 :- not x_2.\n"
+              ":- 3 {x_4, x_2, x_5, x_3, not x_2, not x_1}.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 3);
+    }
+    SECTION("testCountNormalizeMissing") {
+        config.solve.numModels = 0;
+        auto tr                = GENERATE(false, true);
+        CAPTURE(tr);
+        config.asp.ext(tr ? Asp::LogicProgram::mode_transform_dynamic : Asp::LogicProgram::mode_native);
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              "x_3 :- not x_4.\n"
+              "{x_2;x_4}.\n"
+              ":- 3 {not x_4, x_3, not x_2, x_5}.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 3);
+    }
+    SECTION("testTrSccLoopIsPreserved") {
+        config.solve.numModels = 0;
+        auto tr                = GENERATE(Asp::LogicProgram::mode_native, Asp::LogicProgram::mode_transform_scc);
+        CAPTURE(tr);
+        config.asp.ext(tr);
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              "{x_2} :- x_1.\n"
+              "x_2 :- 1 {x_1, x_2}.\n"
+              "x_1 :- 1 {x_2, not x_2}.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().unsat());
+    }
+    SECTION("testTrSccDlpAssert") {
+        config.solve.numModels = 0;
+        auto tr                = GENERATE(Asp::LogicProgram::mode_native, Asp::LogicProgram::mode_transform_scc);
+        CAPTURE(tr);
+        config.asp.ext(tr);
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              "x_1 :- x_2.\n"
+              "x_2 :- x_1.\n"
+              "x_2|x_1|x_5.\n"             // creates x_2|x_1 :- not x_5.
+              "x_5 :- 1 {x_5, not x_5}.\n" // tr-scc creates x_5 :- x_5 (taut) and x_5 :- not x_5 (self-block)
+                                           // -> Disjunction loses its supporting body
+        );
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 1);
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {

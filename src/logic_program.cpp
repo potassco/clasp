@@ -406,6 +406,61 @@ private:
     StepVec        step_;
 };
 
+POTASSCO_WARNING_PUSH()
+POTASSCO_WARNING_IGNORE_GNU("-Wnon-virtual-dtor") // Base class dtor is protected and therefore non-virtual is safe.
+struct LogicProgram::DlpTr final : RuleTransform::ProgramAdapter {
+    DlpTr(LogicProgram* x, EdgeType e) : self(x), scc(PrgNode::scc_triv), gamma(PrgEdge::isGamma(e)) {}
+    auto newAtom() -> Atom_t override {
+        Atom_t   x = self->newAtom();
+        PrgAtom* a = self->getAtom(x);
+        a->setScc(scc);
+        a->setSeen(true);
+        atoms.push_back(x);
+        if (isScc(scc)) {
+            self->auxData_->scc.push_back(a);
+        }
+        return x;
+    }
+    void addRule(const Rule& r) override {
+        SRule meta;
+        if (not self->simplifyRule(r, rule, meta)) {
+            return;
+        }
+        Rule rs = rule.rule();
+        POTASSCO_ASSERT(not rs.head.empty() || rs.ht == HeadType::disjunctive, "unexpected empty choice");
+        POTASSCO_ASSERT(r.normal(), "unexpected rule type");
+        if (auto* body = self->assignBodyFor(rs, meta, gamma); not rs.head.empty()) {
+            auto  et = PrgEdge::makeType(rs.ht, gamma);
+            auto* a  = self->getAtom(rs.head[0]);
+            if (body->value() != value_false && not body->hasHead(a, PrgEdge::normal)) {
+                body->addHead(a, et);
+                self->stats.gammas += static_cast<uint32_t>(gamma);
+            }
+        }
+    }
+    void assignAuxAtoms() {
+        self->incTrAux(size32(atoms));
+        while (not atoms.empty()) {
+            PrgAtom* ax = self->getAtom(atoms.back());
+            atoms.pop_back();
+            if (auto s = ax->support(); s) {
+                ax->setInUpper(true);
+                ax->assignVar(*self, s);
+            }
+            else {
+                POTASSCO_ASSERT(ax->numSupports() == 0);
+                self->assignValue(ax, value_false, s);
+            }
+        }
+    }
+    LogicProgram* self;
+    uint32_t      scc;
+    VarVec        atoms;
+    RuleBuilder   rule;
+    bool          gamma;
+};
+POTASSCO_WARNING_POP()
+
 LogicProgram::LogicProgram()
     : index_(std::make_unique<IndexData>())
     , nonHcfConfig_(nullptr)
@@ -1418,7 +1473,8 @@ void LogicProgram::transformIntegrity(uint32_t nAtoms, uint32_t maxAux) {
     if (not integrity.empty() && (integrity.size() == 1 || (ratio(nAtoms, size32(bodies_)) > 0.5 &&
                                                             ratio(integrity.size(), size32(bodies_)) < 0.01))) {
         auto          aux = size32(atoms_);
-        RuleTransform tr(*this);
+        DlpTr         str(this, PrgEdge::normal);
+        RuleTransform tr(str);
         RuleBuilder   temp;
         // transform integrity constraints
         for (auto* b : integrity) {
@@ -1635,63 +1691,6 @@ void LogicProgram::freezeTheory() {
         }
     }
 }
-
-POTASSCO_WARNING_PUSH()
-POTASSCO_WARNING_IGNORE_GNU("-Wnon-virtual-dtor") // Base class dtor is protected and therefore non-virtual is safe.
-struct LogicProgram::DlpTr final : RuleTransform::ProgramAdapter {
-    DlpTr(LogicProgram* x, EdgeType e) : self(x), scc(PrgNode::scc_triv), gamma(PrgEdge::isGamma(e)) {}
-    auto newAtom() -> Atom_t override {
-        Atom_t   x = self->newAtom();
-        PrgAtom* a = self->getAtom(x);
-        a->setScc(scc);
-        a->setSeen(true);
-        atoms.push_back(x);
-        if (isScc(scc)) {
-            self->auxData_->scc.push_back(a);
-        }
-        return x;
-    }
-    void addRule(const Rule& r) override {
-        SRule meta;
-        if (not self->simplifyRule(r, rule, meta)) {
-            return;
-        }
-        Rule rs = rule.rule();
-        POTASSCO_ASSERT(not rs.head.empty() || rs.ht == HeadType::disjunctive, "unexpected empty choice");
-        if (auto* body = self->assignBodyFor(rs, meta, gamma); not rs.head.empty()) {
-            auto  et = PrgEdge::makeType(rs.ht, gamma);
-            auto* a  = self->getAtom(rs.head[0]);
-            if (body->value() != value_false && not body->hasHead(a, PrgEdge::normal)) {
-                body->addHead(a, et);
-                self->stats.gammas += static_cast<uint32_t>(gamma);
-            }
-        }
-        else if (not body->assignValue(value_false) || not body->propagateValue(*self, true)) {
-            self->setConflict();
-        }
-    }
-    void assignAuxAtoms() {
-        self->incTrAux(size32(atoms));
-        while (not atoms.empty()) {
-            PrgAtom* ax = self->getAtom(atoms.back());
-            atoms.pop_back();
-            if (auto s = ax->support(); s) {
-                ax->setInUpper(true);
-                ax->assignVar(*self, s);
-            }
-            else {
-                POTASSCO_ASSERT(ax->numSupports() == 0);
-                self->assignValue(ax, value_false, s);
-            }
-        }
-    }
-    LogicProgram* self;
-    uint32_t      scc;
-    VarVec        atoms;
-    RuleBuilder   rule;
-    bool          gamma;
-};
-POTASSCO_WARNING_POP()
 
 // replace disjunctions with gamma (shifted) and delta (component-shifted) rules
 auto LogicProgram::finalizeDisjunctions(Preprocessor& p, uint32_t numSccs) -> SccMap {
@@ -2439,6 +2438,18 @@ auto LogicProgram::getTrueBody() -> PrgBody* {
 }
 auto LogicProgram::assignBodyFor(const Rule& r, const SRule& meta, bool simpStrong) -> PrgBody* {
     auto* b = getBodyFor(r, meta);
+    if (b->type() != BodyType::normal && r.normal()) {
+        POTASSCO_ASSERT(meta.idx && getBody(*meta.idx)->type() == BodyType::normal);
+        auto* eqBody = getBody(*meta.idx);
+        assert(eqBody->eq() && getRootBody(eqBody->id()) == b);
+        eqBody->clearLiteral(true);
+        eqBody->clearHeads();
+        eqBody->resetId(*meta.idx, false);
+        eqBody->setLiteral(b->literal());
+        eqBody->setSeen(b->seen());
+        eqBody->setValue(b->value());
+        b = eqBody;
+    }
     if (not b->hasVar() && not b->seen()) {
         uint32_t eqId;
         b->markDirty();
@@ -2450,6 +2461,11 @@ auto LogicProgram::assignBodyFor(const Rule& r, const SRule& meta, bool simpStro
             for (auto g : b->goals()) { getAtom(g.var())->removeDep(b->id(), not g.sign()); }
             b->destroy();
             b = bodies_[eqId];
+        }
+    }
+    if (r.head.empty() && r.ht == HeadType::disjunctive && b->value() != value_false) {
+        if (not b->assignValue(value_false) || not b->propagateValue(*this, true)) {
+            setConflict();
         }
     }
     b->setSeen(true);

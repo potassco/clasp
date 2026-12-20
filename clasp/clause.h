@@ -171,7 +171,7 @@ public:
      * \note If the clause to be added is empty, end() fails and s.hasConflict() is set to true.
      * \see Result ClauseCreator::create(Solver& s, LitVec& lits, uint32_t flags, const ClauseInfo& info);
      */
-    auto end(CreateFlag flags = clause_not_sat | clause_not_conflict) -> Result;
+    auto end(CreateFlag flags = clause_default_end_flags) -> Result;
 
     /*!
      * \name Factory functions.
@@ -199,6 +199,8 @@ public:
         clause_watch_first = 1024u, //!< Watch first free literals.
         clause_watch_rand  = 2048u, //!< Watch rand literals.
         clause_watch_least = 4096u, //!< Watch least watched literals.
+        // END
+        clause_default_end_flags = clause_not_sat | clause_not_conflict
     };
     //! Returns the status of the given clause w.r.t s.
     static auto status(const Solver& s, LitView lits) -> Status;
