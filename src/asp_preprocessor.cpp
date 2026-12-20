@@ -557,17 +557,19 @@ auto Preprocessor::simplifyBody(PrgBody* b, bool reclass, VarVec& supported) -> 
 // Return:
 //  value_false    : conflict
 //  value_true     : ok
-//  value_weak_true: ok but atom should be reclassified
+//  value_weak_true: ok but head should be reclassified
 auto Preprocessor::simplifyHead(PrgHead* h, bool reclassify) -> Val_t {
     if (not h->hasVar() || not h->relevant()) {
+        auto res = value_true;
         // unsupported or eq
         if (h->hasVar() && (reclassify || prg_->ctx()->varInfo(h->var()).type() != VarType::atom)) {
+            res = prg_->ctx()->varInfo(h->var()).type() == VarType::atom ? value_weak_true : value_true;
             h->clearLiteral(false);
         }
         h->markRemoved();
         h->clearSupports();
         h->setInUpper(false);
-        return value_true;
+        return res;
     }
     assert(h->inUpper());
     auto     v           = h->value();

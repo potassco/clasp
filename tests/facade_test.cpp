@@ -1801,6 +1801,25 @@ TEST_CASE("Facade", "[facade]") {
         );
         REQUIRE(libclasp.solve().unsat());
     }
+    SECTION("testDlpMissingReclassify") {
+        config.solve.numModels = 0;
+        auto iters             = GENERATE(0u, 5u);
+        CAPTURE(iters);
+        config.asp.iterations(iters);
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              "{x_1}.\n"
+              "x_2 :- x_3.\n"
+              "x_3.\n"
+              "x_4|x_2 :- x_5.\n"
+              "x_2|x_4 :- x_1.\n"
+              "x_2 :- x_4.\n"
+              "{x_4}.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 4);
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {
