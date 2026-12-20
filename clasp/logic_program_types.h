@@ -744,6 +744,7 @@ private:
     [[nodiscard]] auto lits() const -> Literal* {
         return type() == BodyType::normal ? data<Norm>()->lits : data<Agg>()->lits;
     }
+    [[nodiscard]] auto mergeWeights(Weight_t* jw, uint32_t pos, uint32_t mergePos) -> Weight_t*;
 
     uint32_t   size_   : 27; // |B|
     uint32_t   type_   : 2;  // body type

@@ -1697,6 +1697,31 @@ TEST_CASE("Facade", "[facade]") {
         REQUIRE(libclasp.solve().sat());
         CHECK(libclasp.summary().numEnum == 1);
     }
+    SECTION("testCountMergeEq") {
+        config.solve.numModels = 0;
+        auto eq                = GENERATE(false, true);
+        CAPTURE(eq);
+        if (not eq) {
+            config.asp.noEq();
+        }
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              "x_13 :- not x_12.\n"
+              "x_23 :- not x_13, not x_22.\n"
+              "x_25 :- not x_13, not x_24.\n"
+              "x_27 :- not x_13, not x_26.\n"
+              "x_29 :- not x_13, not x_28.\n"
+              "x_31 :- not x_13, not x_30.\n"
+              "x_12 :- x_40.\n"
+              "x_47 :- 3 {x_15, x_17, x_19, x_21, x_23, x_25, x_27}.\n"
+              "x_28 :- x_47, not x_48.\n"
+              "x_49 :- 3 {x_15, x_17, x_19, x_21, x_23, x_25, x_27, x_29}.\n"
+              "x_40 :- not x_11, x_31.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 2);
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {

@@ -975,7 +975,22 @@ bool PrgBody::toData(const LogicProgram& prg, Potassco::RuleBuilder& out) const 
     }
     return true;
 }
-
+auto PrgBody::mergeWeights(Weight_t* jw, uint32_t pos, uint32_t mergePos) -> Weight_t* {
+    POTASSCO_ASSERT(mergePos < pos);
+    auto w = static_cast<Weight_t>(1);
+    if (not jw) {
+        auto* sum = SumData::create(size(), this->bound(), this->sumW());
+        std::fill_n(sum->weights, size(), w);
+        aggData().sum = sum;
+        type_         = to_underlying(BodyType::sum);
+        jw            = sum->weights + pos;
+    }
+    else {
+        w = weight(pos);
+    }
+    sumData()->weights[mergePos] += w;
+    return jw;
+}
 // Simplifies the body by removing assigned atoms & replacing eq atoms.
 // Checks whether simplified body must be false (CONTRA) or is
 // structurally equivalent to some other body.
@@ -998,6 +1013,7 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32_t* eqId) {
     auto* j       = lits;
     auto& todo    = prg.atomState();
     int   todos   = 0;
+    auto  isExt   = type() != BodyType::normal;
     for (Literal *it = j, *end = j + size(); it != end; ++it) {
         auto a     = it->var();
         bool isEq  = a != prg.getRootId(a);
@@ -1023,23 +1039,32 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32_t* eqId) {
             }
             prg.getAtom(a)->removeDep(id(), not it->sign());
         }
-        else if (auto eqPos = id_max;
-                 not mark || not ctx.marked(aLit) ||
-                 (it->sign() && type() != BodyType::normal && not lits[eqPos = findLit(prg, aLit)].sign())) {
+        else if (auto eqPos = id_max; not mark || not ctx.marked(aLit) ||
+                                      (it->sign() && isExt && not lits[eqPos = findLit(prg, aLit)].sign())) {
             if (mark) {
                 ctx.mark(aLit);
             }
+            assert(isEq || not todo.inBody(*it));
+            auto pos = static_cast<uint32_t>(it - lits);
             if (isEq) { // remember to add edge for new goal later
-                todo.addToBody(*it);
-                ++todos;
+                if (not todo.inBody(*it)) {
+                    todo.addToBody(*it);
+                    ++todos;
+                }
+                else { // duplicate eq lit - merge
+                    assert(isExt);
+                    while (eqPos < pos && lits[eqPos] != *it) { ++eqPos; }
+                    jw = mergeWeights(jw, pos, eqPos);
+                    continue;
+                }
             }
             *j++ = *it; // copy literal and optionally weight
             if (jw) {
-                *jw++ = weight(static_cast<uint32_t>(it - lits));
+                *jw++ = weight(pos);
             }
         }
         else { // body contains aLit more than once
-            if (eqPos == id_max && (not it->sign() || type() != BodyType::normal)) {
+            if (eqPos == id_max && (not it->sign() || isExt)) {
                 eqPos = findLit(prg, aLit);
             }
             auto remEdge = not isEq;
@@ -1060,20 +1085,8 @@ bool PrgBody::simplifyBody(LogicProgram& prg, bool strong, uint32_t* eqId) {
                     prg.getAtom(it->var())->removeDep(id(), not it->sign());
                 }
             }
-            if (type() != BodyType::normal) { // merge subgoal
-                Weight_t w = 1;
-                if (not jw) {
-                    SumData* sum = SumData::create(size(), this->bound(), this->sumW());
-                    std::fill_n(sum->weights, size(), w);
-                    aggData().sum = sum;
-                    type_         = to_underlying(BodyType::sum);
-                    jw            = sum->weights + (it - lits);
-                }
-                else {
-                    w = weight(static_cast<uint32_t>(it - lits));
-                }
-                assert(eqPos < static_cast<uint32_t>(it - lits));
-                sumData()->weights[eqPos] += w;
+            if (isExt) { // merge subgoal
+                jw = mergeWeights(jw, static_cast<uint32_t>(it - lits), eqPos);
             }
             else { // ignore if normal
                 --bound;
