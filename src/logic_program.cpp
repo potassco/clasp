@@ -2168,7 +2168,10 @@ void LogicProgram::setConflict() {
     getTrueAtom()->setLiteral(lit_false);
 }
 bool LogicProgram::propagate(bool backprop) {
-    POTASSCO_ASSERT(frozen() && not hasConflict());
+    POTASSCO_ASSERT(frozen());
+    if (hasConflict()) {
+        return false;
+    }
     if (auto qFront = 0u; qFront < size32(propQ_)) {
         bool oldB      = opts_.backprop != 0;
         opts_.backprop = backprop;

@@ -294,7 +294,10 @@ bool Preprocessor::addHeadsToUpper(const PrgBody* body) {
                 // Since b is true, it is always a valid support for head, head can never become unfounded.
                 // So ignore it during SCC check and unfounded set computation.
                 atom->setScc(PrgNode::scc_triv);
-                ok = not support.isNormal() || propagateAtomValue(atom, value_true, support);
+                if (support.isNormal() && not propagateAtomValue(atom, value_true, support)) {
+                    ok = false;
+                    break;
+                }
             }
             if (not head->inUpper()) {
                 // first time we see this head - assign var...

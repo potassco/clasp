@@ -1783,6 +1783,24 @@ TEST_CASE("Facade", "[facade]") {
         REQUIRE(libclasp.solve().sat());
         CHECK(libclasp.summary().numEnum == 1);
     }
+    SECTION("testPreproConflict") {
+        config.solve.numModels = 0;
+        auto& asp              = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              ":- x_10, x_12.\n"
+              "x_13 :- 1 {x_14}.\n"
+              "x_8 :- x_13.\n"
+              "x_10.\n"
+              "x_14.\n"
+              "x_12 :- x_9.\n"
+              "x_7|x_11.\n"
+              "x_12 :- x_7.\n"
+              "x_9 :- x_8.\n"
+              "x_3 :- x_9.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().unsat());
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {
