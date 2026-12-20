@@ -196,6 +196,7 @@ struct LogicProgram::Aux {
     IdSet        skippedHeads;     // heads of rules that have been removed during parsing
     RuleBuilder* lastMin{nullptr}; // last active minimize statement
     uint32_t     show{UINT32_MAX}; // position of first output predicate
+    Range32      showFacts{0, 0};  // start offset + number of output predicates with atom = 0
 };
 
 struct LogicProgram::IndexData {
@@ -534,7 +535,8 @@ bool LogicProgram::doStartProgram() {
     trueAt->setInUpper(true);
     trueAt->setLiteral(lit_true);
     trueAt->setFact(true);
-    auxData_->show = ctx()->output.numPreds();
+    auxData_->show      = ctx()->output.numPreds();
+    auxData_->showFacts = {0, 0};
     return true;
 }
 void LogicProgram::setOptions(const AspOptions& opts) {
@@ -622,10 +624,11 @@ bool LogicProgram::doUpdateProgram() {
     truncateVec(atoms_, startAuxAtom());
     auto nAtoms = size32(atoms_);
     atomState_.resize(nAtoms);
-    input_         = AtomRange(nAtoms, UINT32_MAX);
-    stats          = {};
-    statsId_       = 0;
-    auxData_->show = ctx()->output.numPreds();
+    input_                 = AtomRange(nAtoms, UINT32_MAX);
+    stats                  = {};
+    statsId_               = 0;
+    auxData_->show         = ctx()->output.numPreds();
+    auxData_->showFacts.lo = auxData_->showFacts.hi;
     return true;
 }
 bool LogicProgram::doEndProgram() {
@@ -706,7 +709,7 @@ void LogicProgram::accept(Potassco::AbstractProgram& out, bool addPreamble) cons
                 out.rule(HeadType::disjunctive, head, Potassco::toSpan(body));
             }
         }
-        else if (atom->value() != value_free && (atoms_[i]->value() != value_false || inProgram(i))) {
+        else if (atom->value() != value_free && (atoms_[i]->value() != value_false || inProgram(i) || isExternal(i))) {
             auto body = atoms_[i]->value() != value_false ? Potassco::neg(i) : Potassco::lit(i);
             out.rule(HeadType::disjunctive, {}, Potassco::toSpan(body));
         }
@@ -792,9 +795,14 @@ void LogicProgram::accept(Potassco::AbstractProgram& out, bool addPreamble) cons
         out.minimize(min.bound(), ws);
     }
     // visit output atoms
-    for (const auto& x : auxData_->showAtoms(*ctx())) {
+    for (auto tId = auxData_->showFacts.lo; const auto& x : auxData_->showAtoms(*ctx())) {
         if (auto a = x.user ? x.user : factAtom(); a && isAtom(a) && not signId(a)) {
             out.outputAtom(a, x.name.view());
+        }
+        else if (not a) {
+            out.outputTerm(tId, x.name.view());
+            out.output(tId, {});
+            ++tId;
         }
         else {
             // Literal output is not supported in AbstractProgram!
@@ -1903,12 +1911,16 @@ void LogicProgram::prepareComponents(const SccMap& hccs) {
 }
 
 void LogicProgram::prepareOutputTable() {
-    auto& out      = ctx()->output;
-    auto  filter   = false;
-    auxData_->show = std::min(auxData_->show, out.numPreds());
+    auto& out              = ctx()->output;
+    auto  filter           = false;
+    auxData_->show         = std::min(auxData_->show, out.numPreds());
+    auxData_->showFacts.lo = auxData_->showFacts.hi;
     for (auto idx = auxData_->show; const auto& [name, _, atom] : auxData_->showAtoms(*ctx())) {
         auto lit = getLiteral(atom);
         filter   = filter || out.filter(name.view()) || lit == lit_false;
+        if (atom == 0) {
+            ++auxData_->showFacts.hi;
+        }
         out.setPredicateCondition(idx++, lit);
         if (atom < startAuxAtom()) {
             atomState_.set(atom, AtomState::shown_flag);

@@ -2887,6 +2887,18 @@ TEST_CASE("Incremental logic program", "[asp]") {
         REQUIRE(countLines(str, "5 3 2") == 1u);
         REQUIRE(countLines(str, "5 4 2") == 1u);
     }
+    SECTION("testWriteExternalDerivedFalse") {
+        lp.start(ctx);
+        lp.updateProgram();
+        lpAdd(lp, "#external b. [free]"
+                  " a :- not b."
+                  " :- not a.");
+        lp.endProgram();
+        std::stringstream str;
+        writeAspif(lp, str);
+        REQUIRE(countLines(str, "5 2 0") == 1u);
+        REQUIRE(countLines(str, "1 0 0 0 1 2") == 1u);
+    }
 
     SECTION("testWriteUnfreeze") {
         lp.start(ctx);
