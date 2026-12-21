@@ -2532,6 +2532,7 @@ TEST_CASE("Incremental logic program", "[asp]") {
         REQUIRE(eq > h);
         auto lit = solverLiteral(lp, Potassco::lit(h));
         REQUIRE_FALSE(isSentinel(lit));
+        REQUIRE(ctx.varInfo(lit.var()).input());
         lp.update();
         REQUIRE(lp.getAtom(a)->value() == value_false);
         REQUIRE(lp.inProgram(h));
@@ -3475,6 +3476,21 @@ TEST_CASE("Incremental logic program", "[asp]") {
         writeAspif(lp, str);
         REQUIRE(str.str() == "4 2 4 0\n"
                              "0\n");
+    }
+    SECTION("testEqAuxVarsAreFrozen") {
+        auto ext = GENERATE(Asp::LogicProgram::mode_native, Asp::LogicProgram::mode_transform_choice);
+        lp.start(ctx, Asp::LogicProgram::AspOptions().ext(ext));
+        lp.updateProgram();
+        REQUIRE(lp.isIncremental());
+        lpAdd(lp, //
+              "{a;b} :- c.\n"
+              "a :- not d.\n"
+              "{b}.\n"
+              "d :- b.\n");
+        REQUIRE(lp.endProgram());
+        REQUIRE(lp.getLiteral(b) != lit_false);
+        REQUIRE(lp.getLiteral(d) == lp.getLiteral(b));
+        REQUIRE(ctx.varInfo(lp.getLiteral(b).var()).frozen());
     }
 }
 

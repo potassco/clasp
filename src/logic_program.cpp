@@ -2003,6 +2003,11 @@ bool LogicProgram::addConstraints() {
         if (not toConstraint(a, *this, gc)) {
             return false;
         }
+        if (id < hiAtom && a->eq() && getRootId(id) >= hiAtom) {
+            // input atom id is equivalent to some aux atom - set atom to the aux atom so that we correctly
+            // freeze/mark the input atom's variable below
+            a = getRootAtom(id);
+        }
         if (id < hiAtom && a->hasVar()) {
             if (freezeAll) {
                 ctx()->setFrozen(a->var(), true);
