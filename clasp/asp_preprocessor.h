@@ -90,6 +90,7 @@ private:
     };
     bool classifyProgram();
     auto simplifyClassifiedProgram(bool more) -> Val_t;
+    auto transformUnaryDisjunction(PrgDisj* disj) -> PrgAtom*;
     auto addBodyVar(uint32_t bodyId) -> PrgBody*;
     bool addHeadsToUpper(const PrgBody* body);
     bool addDisjToUpper(PrgDisj* disj, PrgEdge support);
@@ -107,6 +108,7 @@ private:
     using BodyData     = Vector_t<BodyExtra>;
     LogicProgram* prg_ = nullptr;   // program to preprocess
     VarVec        follow_;          // bodies yet to classify
+    VarVec        defer_;           // unary disjunctions not yet processed
     BodyData      bodyInfo_;        // information about the program nodes
     VarVec        litToNode_;       // the roots of our equivalence classes
     uint32_t      pass_    = 0;     // current iteration number

@@ -1820,6 +1820,25 @@ TEST_CASE("Facade", "[facade]") {
         REQUIRE(libclasp.solve().sat());
         CHECK(libclasp.summary().numEnum == 4);
     }
+    SECTION("testDlpIncorrectUnsat") {
+        config.solve.numModels = 0;
+        auto iters             = GENERATE(0u, 5u);
+        CAPTURE(iters);
+        config.asp.iterations(iters);
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              "{x_2}.\n"
+              "x_3 :- not x_3.\n"
+              "x_3 :- not x_2.\n"
+              "x_5 :- not x_2.\n"
+              "x_7|x_3 :- x_4.\n"
+              "x_8|x_2 :- x_5.\n"
+              "x_11 :- not x_7.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 1);
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {

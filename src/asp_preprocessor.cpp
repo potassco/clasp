@@ -156,15 +156,40 @@ bool Preprocessor::classifyProgram() {
     return not prg_->hasConflict();
 }
 
+auto Preprocessor::transformUnaryDisjunction(PrgDisj* disj) -> PrgAtom* {
+    auto* last = prg_->getRootAtom(disj->atoms()[0]);
+    disj->disconnect(*prg_);
+    if (last->relevant() && not last->isFact() && last->value() != value_false) {
+        for (auto e : disj->supports()) {
+            if (auto* rb = prg_->getRootBody(e.node()); rb->relevant()) {
+                rb->addHead(last, PrgEdge::normal);
+            }
+        }
+        last->markDirty();
+    }
+    else {
+        last = nullptr;
+    }
+    disj->clearSupports();
+    disj->markRemoved();
+    return last;
+}
 auto Preprocessor::simplifyClassifiedProgram(bool more) -> Val_t {
+    auto res = value_true;
     if (not prg_->hasConflict() && not prg_->propagate()) {
-        return value_false;
+        res = value_false;
+    }
+    if (res != value_false) {
+        for (auto* dis : prg_->disjunctions()) {
+            if (dis->relevant() && dis->size() == 1u) {
+                transformUnaryDisjunction(dis);
+            }
+        }
     }
     VarVec& supported = prg_->getSupportedBodies(false);
     supported.clear();
     // simplify supports
-    auto res = value_true;
-    auto ev  = LogicProgram::Progress{prg_, event_simp,
+    auto ev = LogicProgram::Progress{prg_, event_simp,
                                      prg_->numBodies() + size32(prg_->newAtoms()) + prg_->numDisjunctions()};
     for (auto [id, b] : Potassco::enumerate<uint32_t>(prg_->bodies())) {
         ev.inc();
@@ -175,11 +200,10 @@ auto Preprocessor::simplifyClassifiedProgram(bool more) -> Val_t {
             b->clearLiteral(true);
             b->markRemoved();
         }
-        else if (auto simp = simplifyBody(b, more, supported); simp != value_true) {
-            if (simp == value_false) {
-                return simp;
+        else if (res != value_false) {
+            if (auto r = simplifyBody(b, more, supported); r != value_true) {
+                res = r == value_false ? r : value_free;
             }
-            res = value_free;
         }
     }
     if (prg_->hasConflict() || not prg_->propagate()) {
@@ -208,9 +232,9 @@ auto Preprocessor::simplifyClassifiedProgram(bool more) -> Val_t {
     for (const auto& range : {node_cast<PrgHead>(prg_->disjunctions()), node_cast<PrgHead>(prg_->newAtoms())}) {
         for (PrgHead* head : range) {
             ev.inc();
-            if (auto simp = simplifyHead(head, strong); simp != value_true) {
-                if (simp == value_false) {
-                    return simp;
+            if (auto r = simplifyHead(head, strong); r != value_true) {
+                if (r == value_false) {
+                    return r;
                 }
                 if (strong) {
                     strong = false;
@@ -281,7 +305,7 @@ auto Preprocessor::addBodyVar(uint32_t bodyId) -> PrgBody* {
 // POST  : the addition of atoms to the closure was propagated
 bool Preprocessor::addHeadsToUpper(const PrgBody* body) {
     bool ok    = not prg_->hasConflict();
-    int  dirty = 0;
+    auto dirty = 0u;
     for (auto h : body->heads()) {
         if (not ok) {
             break;
@@ -301,7 +325,17 @@ bool Preprocessor::addHeadsToUpper(const PrgBody* body) {
             }
             if (not head->inUpper()) {
                 // first time we see this head - assign var...
-                ok = atom ? addAtomToUpper(atom, support) : addDisjToUpper(node_cast<PrgDisj>(head), support);
+                if (atom) {
+                    ok = addAtomToUpper(atom, support);
+                }
+                else if (auto* disj = node_cast<PrgDisj>(head); disj->size() != 1) {
+                    ok = addDisjToUpper(disj, support);
+                }
+                else {
+                    assert(h.isNormal());
+                    defer_.push_back(h.node());
+                    continue;
+                }
                 if (body->value() == value_false) {
                     assert(not body->hasHeads());
                     break;
@@ -318,6 +352,19 @@ bool Preprocessor::addHeadsToUpper(const PrgBody* body) {
             head->addSupport(support, PrgHead::no_simplify);
         }
         dirty += (not head->relevant() || head->value() == value_false);
+    }
+    if (not defer_.empty()) {
+        for (auto support = PrgEdge::newEdge(*body, PrgEdge::normal); auto id : defer_) {
+            if (auto* disj = prg_->getDisj(id); ok && disj->relevant() && disj->value() != value_false) {
+                assert(disj->size() == 1 && not disj->inUpper());
+                if (auto* atom = transformUnaryDisjunction(disj); atom && not atom->inUpper()) {
+                    ok = addAtomToUpper(atom, support);
+                    atom->addSupport(support, PrgHead::no_simplify);
+                }
+            }
+        }
+        defer_.clear();
+        ++dirty;
     }
     if (dirty) {
         // remove eq atoms from head
@@ -566,9 +613,12 @@ auto Preprocessor::simplifyHead(PrgHead* h, bool reclassify) -> Val_t {
             res = prg_->ctx()->varInfo(h->var()).type() == VarType::atom ? value_weak_true : value_true;
             h->clearLiteral(false);
         }
-        h->markRemoved();
-        h->clearSupports();
+        // Keep disjunctions connected - they are disconnect later once their id is restored.
+        if (h->isAtom()) {
+            h->clearSupports();
+        }
         h->setInUpper(false);
+        h->markRemoved();
         return res;
     }
     assert(h->inUpper());

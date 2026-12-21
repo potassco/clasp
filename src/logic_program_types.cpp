@@ -1587,29 +1587,30 @@ void PrgDisj::disconnect(const LogicProgram& prg) {
     for (auto e : supports()) { prg.getBody(e.node())->removeHead(this, PrgEdge::normal, PrgBody::BackEdge::keep); }
 }
 
-bool PrgDisj::propagateAssigned(const LogicProgram& prg, PrgHead* head, EdgeType t) {
+bool PrgDisj::propagateAssigned(LogicProgram& prg, PrgHead* head, EdgeType t) {
     assert(head->isAtom() && t == PrgEdge::choice);
-    if (node_cast<PrgAtom>(head)->isFact() || head->value() == value_false) {
-        bool drop = head->value() == value_true;
-        if (head->value() == value_false && removeFirst(std::span{atoms_, size()}, head->id())) {
-            head->removeSupport(PrgEdge::newEdge(*this, t));
-            if (--data_ == 1u) {
-                if (auto* last = prg.getRootAtom(atoms_[0]); last->relevant() && not last->isFact()) {
-                    for (auto e : supports()) {
-                        if (auto* rb = prg.getRootBody(e.node()); rb->relevant()) {
-                            rb->addHead(last, PrgEdge::normal);
-                        }
-                    }
+    bool ok = true;
+    if (relevant() && (node_cast<PrgAtom>(head)->isFact() || head->value() == value_false)) {
+        if (head->value() == value_false) {
+            if (removeFirst(std::span{atoms_, size()}, head->id())) {
+                head->removeSupport(PrgEdge::newEdge(*this, t));
+                if (--data_ == 0u) {
+                    // Disjunction is now an integrity constraint.
+                    assignValueImpl(value_false, true);
+                    ok = backpropagate(prg, value_false, false);
+                    assert(numSupports() == 0);
                 }
-                drop = true;
             }
         }
-        if (drop) {
-            disconnect(prg);
-            clearSupports();
+        else {
+            // Disjunction is satisfied and therefore redundant.
+            assignValueImpl(value_true, true);
+            //  Do not mutate supports - propagation might happen in the context of iterating the heads of a body.
+            for (auto s : supports()) { prg.getBody(s.node())->markHeadsDirty(); }
+            for (auto a : atoms()) { prg.getAtom(a)->markDirty(); }
             markRemoved();
         }
     }
-    return true;
+    return ok;
 }
 } // namespace Clasp::Asp

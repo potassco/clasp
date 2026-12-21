@@ -770,7 +770,7 @@ public:
     [[nodiscard]] auto size() const -> uint32_t { return data_; }
     [[nodiscard]] auto atoms() const -> AtomSpan { return {atoms_, size()}; }
     //! Propagates the assignment of an atom in this disjunction.
-    bool propagateAssigned(const LogicProgram& prg, PrgHead* at, EdgeType t);
+    bool propagateAssigned(LogicProgram& prg, PrgHead* at, EdgeType t);
 
 private:
     explicit PrgDisj(uint32_t id, Potassco::AtomSpan head);
