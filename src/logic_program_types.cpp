@@ -598,7 +598,8 @@ void PrgHead::assignVar(LogicProgram& prg, PrgEdge support, bool allowEq) {
         assert(support);
         PrgNode* sup    = prg.getSupp(support);
         bool     newVar = numS > 1 || (not allowEq && prg.ctx()->varInfo(sup->var()).atom());
-        if (support.isNormal() && sup->hasVar() && (not newVar || sup->value() == value_true)) {
+        if (support.isNormal() && sup->hasVar() && (not newVar || sup->value() == value_true) &&
+            prg.allowLitEq(sup->literal())) {
             // head is equivalent to sup
             setLiteral(sup->literal());
             prg.ctx()->setVarEq(var(), true);

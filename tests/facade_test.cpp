@@ -1881,6 +1881,29 @@ TEST_CASE("Facade", "[facade]") {
         );
         REQUIRE(libclasp.solve().unsat());
     }
+    SECTION("testIncrementalExternalIsNotEq") {
+        config.solve.numModels = 0;
+        auto iters             = GENERATE(0u, 5u);
+        CAPTURE(iters);
+        config.asp.iterations(iters);
+        auto& asp = libclasp.startAsp(config, true);
+        lpAdd(asp, //
+              "#external x_1. [free]\n"
+              "x_2 :- not x_1.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 2);
+        libclasp.update();
+        lpAdd(asp, //
+              "x_3 :- not x_2.\n"
+              "{x_4}.\n"
+              "x_1|x_5 :- x_4.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 3);
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {

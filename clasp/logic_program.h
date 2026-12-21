@@ -640,6 +640,7 @@ public:
     [[nodiscard]] bool validBody(Id_t bId) const { return bId < numBodies(); }
     [[nodiscard]] bool validDisj(Id_t dId) const { return dId < numDisjunctions(); }
     [[nodiscard]] auto findName(Atom_t x) const -> const char*;
+    [[nodiscard]] bool allowLitEq(Literal p) const;
 
     bool simplifyRule(const Rule& r, Potassco::RuleBuilder& out, SRule& meta);
     auto falseAtom() -> Atom_t;
@@ -797,11 +798,12 @@ private:
         // first: last atom of a step, second: true var
         using StepTrue = std::pair<uint32_t, uint32_t>;
         using TrueVec  = Vector_t<StepTrue>;
-        VarVec   unfreeze;     // list of atoms to unfreeze in this step
-        VarVec   doms;         // list of atom variables with domain modification
-        TrueVec  steps;        // map of steps to true var
-        uint32_t startScc = 0; // first valid scc number in this iteration
-        bool     first    = true;
+        VarVec        unfreeze;              // list of atoms to unfreeze in this step
+        VarVec        doms;                  // list of atom variables with domain modification
+        TrueVec       steps;                 // map of steps to true var
+        Preprocessor* preprocessor{nullptr}; // active preprocessor
+        uint32_t      startScc = 0;          // first valid scc number in this iteration
+        bool          first    = true;
     };
     IncPtr      incData_;    // additional state for handling incrementally defined programs
     TermOutput* termOutput_; // handler for printing terms

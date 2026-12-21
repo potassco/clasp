@@ -69,16 +69,26 @@ public:
 
     [[nodiscard]] bool eq() const { return type_ == full_eq; }
     [[nodiscard]] auto getRootAtom(Literal p) const -> Var_t {
-        return p.id() < litToNode_.size() ? litToNode_[p.id()] : var_max;
+        return p.id() < litToNode_.size() ? Potassco::clear_bit(litToNode_[p.id()], freeze_root_bit) : var_max;
     }
-    void setRootAtom(Literal p, uint32_t atomId) {
+    [[nodiscard]] bool isRootFrozen(Literal p) const {
+        return p.id() < litToNode_.size() && Potassco::test_bit(litToNode_[p.id()], freeze_root_bit);
+    }
+    void setRootAtom(Literal p, uint32_t atomId, bool frozen) {
         if (p.id() >= litToNode_.size()) {
             litToNode_.resize(p.id() + 1, var_max);
         }
+        assert(atomId <= var_max);
+        if (isRootFrozen(p) || frozen) {
+            Potassco::store_set_bit(atomId, freeze_root_bit);
+        }
         litToNode_[p.id()] = atomId;
     }
+    void setRootFrozen(Literal p) { setRootAtom(p, getRootAtom(p), true); }
 
 private:
+    static constexpr auto freeze_root_bit = 31u;
+    //
     bool preprocessEq(uint32_t maxIters);
     bool preprocessSimple();
     // ------------------------------------------------------------------------

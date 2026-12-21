@@ -538,15 +538,20 @@ TEST_CASE("Domain Heuristic", "[heuristic][asp]") {
                       "b :- a.\n"
                       "#heuristic a. [1@1,level]\n");
             REQUIRE((lp.endProgram() && ctx.endInit()));
-            REQUIRE(lp.getLiteral(a) == lp.getLiteral(b));
+            REQUIRE(lp.getLiteral(a) != lp.getLiteral(b));
             REQUIRE(ctx.heuristic.size() == 1);
             REQUIRE(lp.updateProgram());
             lpAdd(lp, "a.\n"
                       "#heuristic b. [2@1,level]\n");
             REQUIRE((lp.endProgram() && ctx.endInit()));
-            REQUIRE(ctx.heuristic.size() == 1);
+            REQUIRE(ctx.heuristic.size() == 2);
             REQUIRE(lp.stats.rules[0][RuleStats::heuristic] == 1);
-            REQUIRE(lp.stats.rules[1][RuleStats::heuristic] == 0);
+            REQUIRE(lp.stats.rules[1][RuleStats::heuristic] == 1);
+            REQUIRE(ctx.master()->propagate());
+            for (auto x : ctx.heuristic) {
+                REQUIRE(ctx.master()->isTrue(x.cond()));
+                REQUIRE(ctx.master()->value(x.var()) == value_true);
+            }
         }
         SECTION("test increase priority") {
             lpAdd(lp, "{a}.");

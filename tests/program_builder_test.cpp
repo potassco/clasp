@@ -2549,7 +2549,7 @@ TEST_CASE("Incremental logic program", "[asp]") {
                   "  :- not a.\n"
                   "#external b.");
         REQUIRE(lp.endProgram());
-        REQUIRE(lp.getRootId(a) == 2);
+        REQUIRE(lp.getRootId(a) != 2);
         PrgAtom* x = lp.getAtom(b);
         REQUIRE(x->value() == value_weak_true);
         // I1:
@@ -3348,9 +3348,8 @@ TEST_CASE("Incremental logic program", "[asp]") {
         t.addAtom(a, 0, {});
         lp.endProgram();
         REQUIRE(lp.getLiteral(a) != lit_false);
-        REQUIRE(lp.getLiteral(b) == lp.getLiteral(a));
+        REQUIRE(lp.getLiteral(b) != lp.getLiteral(a));
         REQUIRE(lp.isExternal(a));
-        REQUIRE(lp.getRootId(b) == a);
         std::stringstream str;
         writeAspif(lp, str);
         REQUIRE(countLines(str, "5 1") == 0);

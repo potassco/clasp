@@ -91,6 +91,10 @@ bool Preprocessor::preprocessEq(uint32_t maxIters) {
     bodyInfo_.resize(prg_->numBodies() + 1);
     for (auto startVar = prg_->ctx()->numVars();;) {
         ++pass_;
+        for (auto h : prg_->unfreeze()) {
+            auto lit = prg_->getRootAtom(h)->literal();
+            setRootFrozen(lit);
+        }
         if (not classifyProgram()) {
             if (pass_ > 1) {
                 // Cleanup any left-over bodies from last round.
@@ -411,7 +415,7 @@ bool Preprocessor::propagateAtomVar(PrgAtom* a, PrgEdge source) {
     auto       aLit       = a->literal();
     if (fullEq) {
         if (getRootAtom(aLit) == var_max) {
-            setRootAtom(aLit, aId);
+            setRootAtom(aLit, aId, a->frozen());
         }
         else if (prg_->mergeEqAtoms(a, getRootAtom(aLit))) {
             assert(source.isBody());
@@ -641,7 +645,8 @@ auto Preprocessor::simplifyHead(PrgHead* h, bool reclassify) -> Val_t {
             (support.isNormal() && numSupps == 1) || (numSupps > 1 && numSuppLits == 1 && h->isAtom())) {
             assert(support.isBody());
             if (PrgBody* supBody = prg_->getBody(support.node()); supBody->literal() != h->literal()) {
-                if (numSupps > 1) {
+                auto allowEq = not isRootFrozen(supBody->literal());
+                if (allowEq && numSupps > 1) {
                     // atom is equivalent to one of its bodies
                     for (auto s : h->supports()) {
                         assert(not s.isDisj());
@@ -662,7 +667,9 @@ auto Preprocessor::simplifyHead(PrgHead* h, bool reclassify) -> Val_t {
                     supBody->assignValue(h->value());
                     supBody->propagateValue(*prg_, true);
                 }
-                return value_weak_true;
+                if (allowEq) {
+                    return value_weak_true;
+                }
             }
         }
     }

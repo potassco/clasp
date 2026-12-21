@@ -1593,6 +1593,14 @@ void LogicProgram::prepareProgram(bool checkSccs) {
     }
     setFrozen(true);
     Preprocessor p;
+    POTASSCO_SCOPE_EXIT({
+        if (incData_) {
+            incData_->preprocessor = nullptr;
+        }
+    });
+    if (incData_ && (not frozen_.empty() || not incData_->unfreeze.empty())) {
+        incData_->preprocessor = &p;
+    }
     if (hasConflict() || not propagate(true) ||
         not p.preprocess(*this, opts_.iters != 0 ? Preprocessor::full_eq : Preprocessor::no_eq, opts_.iters,
                          opts_.dfOrder != 0)) {
@@ -2379,7 +2387,7 @@ auto LogicProgram::getEqAtomLit(Literal lit, const BodyList& supports, Preproces
     aux->setLiteral(lit);
     aux->setSeen(true);
     if (p.getRootAtom(lit) == var_max) {
-        p.setRootAtom(aux->literal(), auxV);
+        p.setRootAtom(aux->literal(), auxV, false);
     }
     uint32_t scc = PrgNode::scc_triv;
     for (auto* b : supports) {
@@ -2407,7 +2415,9 @@ auto LogicProgram::getEqAtomLit(Literal lit, const BodyList& supports, Preproces
     }
     return posLit(auxV);
 }
-
+bool LogicProgram::allowLitEq(Literal p) const {
+    return not incData_ || not incData_->preprocessor || not incData_->preprocessor->isRootFrozen(p);
+}
 auto LogicProgram::getBodyFor(const Rule& r, const SRule& meta) -> PrgBody* {
     if (meta.idx) {
         return getRootBody(*meta.idx);
