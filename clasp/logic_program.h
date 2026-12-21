@@ -743,7 +743,6 @@ private:
     auto removeBody(const PrgBody* b, uint32_t oldHash) -> uint32_t;
     auto getEqAtomLit(Literal lit, const BodyList& supports, Preprocessor& p, const SccMap& x) -> Literal;
     void prepareExternals();
-    void updateFrozenAtoms();
     template <class C>
     [[nodiscard]] static Id_t getEqNode(C& vec, Id_t id) {
         if (not vec[id]->eq()) {

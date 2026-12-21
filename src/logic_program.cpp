@@ -185,15 +185,12 @@ struct LogicProgram::Aux {
         return std::ranges::any_of(
             showAtoms(ctx), [](const OutputTable::PredType& pred) { return pred.user == 0 || signId(pred.user); });
     }
-    [[nodiscard]] bool wasSkipped(Atom_t atom) const noexcept { return skippedHeads.contains(atom, atom); }
-    void               addSkipped(Atom_t atom) { skippedHeads.try_add(atom, atom); }
     //
     AtomList     scc;              // atoms that are strongly connected
     DomRules     dom;              // list of domain heuristic directives
     AcycRules    acyc;             // list of user-defined edges for acyclicity check
     VarVec       project;          // atoms in projection directives
     VarVec       external;         // atoms in external directives
-    IdSet        skippedHeads;     // heads of rules that have been removed during parsing
     RuleBuilder* lastMin{nullptr}; // last active minimize statement
     uint32_t     show{UINT32_MAX}; // position of first output predicate
     Range32      showFacts{0, 0};  // start offset + number of output predicates with atom = 0
@@ -615,6 +612,7 @@ bool LogicProgram::doUpdateProgram() {
                 a->setValue(value_false);
             }
         }
+        POTASSCO_DEBUG_ASSERT(not a->inUpper());
     }
     // Delete any introduced aux atoms.
     // This is safe because aux atoms are never part of the input program.
@@ -886,8 +884,6 @@ static auto getAtomName(const LogicProgram& prg, Atom_t a) -> const char* {
     const char* ret = prg.findName(a);
     return ret && *ret ? ret : "_";
 }
-#define CHECK_MODULAR(x, atomId)                                                                                       \
-    POTASSCO_CHECK_PRE(x, "redefinition of atom <'%s',%u>", getAtomName(*this, (atomId)), (atomId))
 
 auto LogicProgram::newAtom() -> Atom_t {
     CHECK_NOT_FROZEN();
@@ -981,12 +977,10 @@ void LogicProgram::pushFrozen(PrgAtom* atom, Val_t v) {
 auto LogicProgram::addExternal(Atom_t atomId, Val_t value) -> LogicProgram& {
     CHECK_NOT_FROZEN();
     POTASSCO_CHECK_PRE(value < value_weak_true, "invalid value");
-    if (validAtom(atomId) || not auxData_->wasSkipped(atomId)) {
-        if (auto* atom = resize(atomId);
-            not atom->inUpper() && atom->numSupports() == 0u && (isNewAtom(atomId) || atom->frozen())) {
-            pushFrozen(atom, value);
-            auxData_->external.push_back(atom->id());
-        }
+    if (auto* atom = resize(atomId);
+        not atom->inUpper() && atom->numSupports() == 0u && (isNewAtom(atomId) || atom->frozen())) {
+        pushFrozen(atom, value);
+        auxData_->external.push_back(atom->id());
     }
     return *this;
 }
@@ -1051,7 +1045,7 @@ bool LogicProgram::isExternal(Atom_t aId) const {
         return false;
     }
     PrgAtom* a = getRootAtom(aId);
-    return a->frozen() && (a->numSupports() == 0 || frozen());
+    return a->frozen() && (frozen() || (not a->inUpper() && a->numSupports() == 0));
 }
 bool LogicProgram::isFact(Atom_t a) const { return validAtom(a) && (getAtom(a)->isFact() || getRootAtom(a)->isFact()); }
 bool LogicProgram::isNew(Atom_t a) const { return isNewAtom(a) && validAtom(a); }
@@ -1142,17 +1136,13 @@ auto LogicProgram::addRule(const Rule& rule) -> LogicProgram& {
         }
     }
     if (statsId_ == 0) {
-        // Assume all (new) heads are initially in the "upper" closure.
         for (auto h : rule.head) {
-            if (isOld(h)) {
-                continue;
-            }
-            if (validAtom(h)) {
-                getAtom(h)->setInUpper(true);
-            }
-            else {
-                auxData_->addSkipped(h);
-            }
+            // Assume all heads are initially in the "upper" closure - even if the rule defining the head was dropped.
+            // Logically, such atoms are still (defined) input atoms, in particular when it comes to externals.
+            auto* a = resize(h);
+            POTASSCO_CHECK_PRE(isNewAtom(h) || a->frozen() || a->value() == value_false,
+                               "redefinition of atom <'%s',%u>", getAtomName(*this, h), h);
+            a->setInUpper(true);
         }
     }
     rule_.clear();
@@ -1301,7 +1291,6 @@ void LogicProgram::addRule(const Rule& r, const SRule& meta) {
         bool           ignoreScc   = opts_.noSCC || b->size() == 0;
         for (auto h : r.head) {
             PrgAtom* a = resize(h);
-            CHECK_MODULAR(isNewAtom(h) || a->frozen() || a->value() == value_false, h);
             if (not disjunctive) {
                 // Note: b->heads may now contain duplicates. They are removed in PrgBody::simplifyHeads.
                 b->addHead(a, t);
@@ -1322,7 +1311,6 @@ void LogicProgram::addRule(const Rule& r, const SRule& meta) {
 }
 void LogicProgram::addFact(Atom_t atomId) {
     PrgAtom* a = resize(atomId);
-    CHECK_MODULAR(isNewAtom(atomId) || a->frozen() || a->value() == value_false, atomId);
     if (atomId != a->id() || a->isFact()) {
         return;
     }
@@ -1519,86 +1507,75 @@ void LogicProgram::transformIntegrity(uint32_t nAtoms, uint32_t maxAux) {
 }
 
 void LogicProgram::prepareExternals() {
-    if (auxData_->external.empty()) {
-        return;
-    }
-    auto& external = auxData_->external;
-    auto  j        = external.begin();
-    for (auto ext : external) {
-        Atom_t   id   = getRootId(ext);
-        PrgAtom* atom = getAtom(id);
-        if (auto seen = atomState_.inHead(id); not seen && not atom->support()) {
-            POTASSCO_ASSERT(atom->frozen());
-            if (not atom->inUpper()) {
-                *j++ = id;
-                atomState_.addToHead(id);
-            }
-            else {
-                // external was added and afterwards released or defined by a rule that was removed
-                if (atom->numSupports() == 0u) {
-                    // add fake edge to be removed once we update the set of frozen atoms
-                    atom->addSupport(PrgEdge::noEdge());
+    if (not auxData_->external.empty()) {
+        auto& external = auxData_->external;
+        auto  j        = external.begin();
+        for (auto ext : external) {
+            Atom_t   id   = getRootId(ext);
+            PrgAtom* atom = getAtom(id);
+            if (auto seen = atomState_.inHead(id); not seen && not atom->support()) {
+                POTASSCO_ASSERT(atom->frozen());
+                if (not atom->inUpper()) {
+                    *j++ = id;
+                    atomState_.addToHead(id);
                 }
             }
         }
+        truncateVec(external, j);
+        atomState_.clearRule(external, [](unsigned ext) { return ext; });
     }
-    truncateVec(external, j);
-    atomState_.clearRule(external, [](unsigned ext) { return ext; });
-}
-void LogicProgram::updateFrozenAtoms() {
-    if (frozen_.empty()) {
-        return;
-    }
-    PrgBody* support = nullptr;
-    auto     j       = frozen_.begin();
-    for (auto f : frozen_) {
-        Id_t     id = getRootId(f);
-        PrgAtom* a  = getAtom(id);
-        POTASSCO_ASSERT(a->frozen());
-        a->resetId(id, false);
-        if (a->numSupports() == 0) {
-            POTASSCO_ASSERT(a->relevant());
-            POTASSCO_CHECK_PRE(id < startAuxAtom(), "frozen atom shall be an input atom");
-            if (not support) {
-                support = getTrueBody();
+    if (not frozen_.empty()) {
+        PrgBody* support = nullptr;
+        auto     j       = frozen_.begin();
+        for (auto f : frozen_) {
+            Id_t     id = getRootId(f);
+            PrgAtom* a  = getAtom(id);
+            POTASSCO_ASSERT(a->frozen());
+            a->resetId(id, false);
+            if (a->numSupports() == 0 && not a->inUpper()) {
+                POTASSCO_ASSERT(a->relevant());
+                POTASSCO_CHECK_PRE(id < startAuxAtom(), "frozen atom shall be an input atom");
+                if (not support) {
+                    statsId_ = 1u; // ensure that we count a newly created true body correctly
+                    support  = getTrueBody();
+                }
+                a->setScc(PrgNode::scc_triv);
+                support->addHead(a, PrgEdge::gamma_choice);
+                *j++ = id; // still frozen
             }
-            a->setScc(PrgNode::scc_triv);
-            support->addHead(a, PrgEdge::gamma_choice);
-            *j++ = id; // still frozen
+            else {
+                a->clearFrozen();
+                a->setInUpper(false);
+                if (a->numSupports() && not a->support()) {
+                    // remove fake edge added in releaseExternal
+                    a->removeSupport(PrgEdge::noEdge());
+                }
+                if (isOld(id) && incData_) {
+                    // add to unfreeze so that we can later perform completion
+                    incData_->unfreeze.push_back(id);
+                }
+            }
         }
-        else {
-            a->clearFrozen();
-            if (not a->support()) {
-                // remove fake edge added in release/prepareExternal.
-                a->removeSupport(PrgEdge::noEdge());
-            }
-            if (isOld(id) && incData_) {
-                // add to unfreeze so that we can later perform completion
-                incData_->unfreeze.push_back(id);
-            }
-        }
+        truncateVec(frozen_, j);
     }
-    truncateVec(frozen_, j);
 }
 
 void LogicProgram::prepareProgram(bool checkSccs) {
     POTASSCO_ASSERT(not frozen());
-    // Given that freezeTheory() might introduce otherwise
-    // unused atoms, it must be called before we fix the
-    // number of input atoms. It must also be called before resetting
-    // the initial "upper" closure so that we can correctly classify
-    // theory atoms.
+    // Given that freezeTheory() might introduce otherwise unused atoms,
+    // it must be called before we fix the number of input atoms. It must
+    // also be called before resetting the initial "upper" closure so that
+    // we can correctly classify theory atoms.
     freezeTheory();
     prepareExternals();
     // Prepare for preprocessing by resetting our "upper" closure.
+    statsId_ = 1;
     for (auto* atom : newAtoms()) { atom->setInUpper(false); }
     uint32_t nAtoms  = (input_.hi = std::min(input_.hi, endAtom()));
     stats.auxAtoms  += endAtom() - nAtoms;
     for (auto i : irange(RuleStats::numKeys())) { stats.rules[1][i] += stats.rules[0][i]; }
     for (auto i : irange(BodyStats::numKeys())) { stats.bodies[1][i] += stats.bodies[0][i]; }
-    statsId_ = 1;
     transformExtended();
-    updateFrozenAtoms();
     PrgAtom* suppAtom = nullptr;
     if (opts_.suppMod) {
         VarVec h;
@@ -1692,9 +1669,8 @@ void LogicProgram::freezeTheory() {
         if (isFact(a->atom()) || isOld(a->atom())) {
             continue;
         }
-        auto* atom    = resize(a->atom());
-        auto  inUpper = atom->inUpper() || auxData_->wasSkipped(a->atom());
-        if (not atom->frozen() && atom->numSupports() == 0 && atom->relevant() && not inUpper) {
+        if (auto* atom = resize(a->atom());
+            not atom->frozen() && atom->numSupports() == 0 && atom->relevant() && not atom->inUpper()) {
             pushFrozen(atom, value_free);
         }
     }
@@ -2157,7 +2133,6 @@ void LogicProgram::addAcycConstraint() {
     }
     ev.done();
 }
-#undef CHECK_MODULAR
 /////////////////////////////////////////////////////////////////////////////////////////
 // misc/helper functions
 /////////////////////////////////////////////////////////////////////////////////////////

@@ -2469,6 +2469,7 @@ TEST_CASE("Incremental logic program", "[asp]") {
         incStats = lp.stats;
         REQUIRE(3u == incStats.atoms);
         REQUIRE(2u == incStats.bodies[0].sum());
+        REQUIRE(3u == incStats.bodies[1].sum());
         REQUIRE(2u == incStats.rules[0].sum());
         REQUIRE(0u == incStats.ufsNodes);
         REQUIRE(0u == incStats.sccs);
@@ -2629,6 +2630,7 @@ TEST_CASE("Incremental logic program", "[asp]") {
                   "c :- b.");
         REQUIRE(lp.endProgram());
         REQUIRE(ctx.master()->isFalse(lp.getLiteral(b)));
+        REQUIRE_FALSE(lp.isExternal(c));
     }
     SECTION("testSymbolUpdate") {
         lp.start(ctx);
@@ -2801,6 +2803,7 @@ TEST_CASE("Incremental logic program", "[asp]") {
         lpAdd(lp, "c.");
         REQUIRE_FALSE(lp.endProgram());
         REQUIRE(lp.frozen());
+        REQUIRE_FALSE(lp.getAtom(c)->frozen());
     }
 
     SECTION("testWriteMinimize") {
@@ -3049,6 +3052,100 @@ TEST_CASE("Incremental logic program", "[asp]") {
             REQUIRE(lp.getLiteral(c) == lit_false);
             lp.getAssumptions(assume);
             REQUIRE(assume.empty());
+        }
+        SECTION("valid-atom-skipped") {
+            define = "c :- b, not b.\n";
+            ext    = "#external c. [true]\n";
+            lpAdd(lp, base.append(define).append("{d}.").append(ext).c_str());
+            lp.endProgram();
+            REQUIRE_FALSE(lp.isExternal(c));
+            REQUIRE(lp.getLiteral(c) == lit_false);
+            lp.getAssumptions(assume);
+            REQUIRE(assume.empty());
+        }
+        SECTION("defined-external-with-false-body") {
+            auto mode = GENERATE(LogicProgram::mode_native, LogicProgram::mode_transform_card);
+            CAPTURE(mode);
+            lp.start(ctx, LogicProgram::AspOptions().ext(mode));
+            lpAdd(lp,
+                  //
+                  "#external x_1. [free]"
+                  "{x_1} :- not x_2, not x_3.\n"
+                  "{x_4}.\n"
+                  "x_5 :- x_4.\n"
+                  "x_3 :- x_6.\n"
+                  ":- 3 {not x_5, x_6, x_1, not x_4, not x_2, not x_3}.\n"
+                  "x_6.\n"
+                  "x_2 :- x_4.\n"
+                  //
+            );
+            auto x1 = 1u;
+            lp.endProgram();
+            REQUIRE_FALSE(lp.isExternal(x1));
+            REQUIRE(lp.getLiteral(x1) == lit_false);
+            lp.getAssumptions(assume);
+            REQUIRE(assume.empty());
+        }
+        SECTION("external-defined-late-via-translation") {
+            auto mode = GENERATE(LogicProgram::mode_native, LogicProgram::mode_transform_weight);
+            CAPTURE(mode);
+            lp.start(ctx, LogicProgram::AspOptions().ext(mode));
+            lpAdd(lp,
+                  //
+                  "#external x_1. [free]"
+                  "{x_2;x_3;x_4;x_5;x_6;x_7;x_8}.\n"
+                  "x_1 :- 3 {x_2=1, x_3=2, x_4=3, x_5=1, not x_6=2, x_7=1, x_8=1}.\n"
+                  //
+            );
+            auto x1 = 1u;
+            lp.endProgram();
+            REQUIRE_FALSE(lp.isExternal(x1));
+            REQUIRE(lp.getLiteral(x1) != lit_false);
+            lp.getAssumptions(assume);
+            REQUIRE(assume.empty());
+        }
+        SECTION("external-defined-already-false") {
+            lp.start(ctx);
+            lpAdd(lp,
+                  //
+                  "#external x_1. [true]\n"
+                  ":- not x_2.\n"
+                  "x_2 :- not x_1.\n"
+                  //
+            );
+            auto x1 = 1u;
+            lp.endProgram();
+            REQUIRE(lp.isExternal(x1));
+            REQUIRE(lp.getLiteral(x1) == lit_false);
+            lp.update();
+            lpAdd(lp,
+                  //
+                  "{x_3}.\n"
+                  "x_1 :- x_3.\n"
+                  //
+            );
+            REQUIRE(lp.endProgram());
+            REQUIRE_FALSE(lp.isExternal(x1));
+        }
+        SECTION("external-defined-bp-false") {
+            lp.start(ctx, LogicProgram::AspOptions().ext(LogicProgram::mode_transform_dynamic));
+            lpAdd(lp,
+                  //
+                  "#external x_1. [free]\n"
+                  //
+            );
+            auto x1 = 1u;
+            lp.endProgram();
+            REQUIRE(lp.isExternal(x1));
+            lp.update();
+            lpAdd(lp,
+                  //
+                  "x_1 :- x_2, not x_3."
+                  ":- 2 {x_2, x_3, not x_3}."
+                  //
+            );
+            REQUIRE(lp.endProgram());
+            REQUIRE_FALSE(lp.isExternal(x1));
         }
     }
     SECTION("testOldAtomIsNotValidExternal") {
