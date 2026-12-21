@@ -740,20 +740,23 @@ POTASSCO_ATTR_NO_PROFILE void Solver::cleanupDirty() {
     dirty_->clear();
 }
 
-void Solver::removeWatch(const Literal& p, Constraint* c) {
+auto Solver::removeWatch(const Literal& p, Constraint* c, bool force) -> Val_t {
     if (validWatch(p)) {
         auto  id = p.id();
         auto& wl = watches_[id];
-        if (wl.sizeRight() <= large_watch_list || testPtr(dirty_)) {
+        if (wl.sizeRight() <= large_watch_list || force || testPtr(dirty_)) {
             auto r = wl.right();
             if (auto it = std::ranges::find_if(r, GenericWatch::EqConstraint(c)); it != r.end()) {
                 wl.eraseRight(std::to_address(it));
+                return value_true;
             }
-            return;
+            return value_false;
         }
         addDirty(id, wl, c);
         tagPtr(wl.frontRight().con);
+        return value_free;
     }
+    return value_false;
 }
 
 void Solver::removeWatch(const Literal& p, ClauseHead* c) {

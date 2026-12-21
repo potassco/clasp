@@ -738,7 +738,7 @@ public:
     /*!
      * \post hasWatch(p, c) == false
      */
-    void removeWatch(const Literal& p, Constraint* c);
+    auto removeWatch(const Literal& p, Constraint* c, bool force = false) -> Val_t;
     void removeWatch(const Literal& p, ClauseHead* c);
     //! Adds c to the watch-list of decision-level dl.
     /*!

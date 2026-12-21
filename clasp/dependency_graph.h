@@ -411,6 +411,7 @@ public:
             Arc a = {x, {nodeX, nodeY}};
             return a;
         }
+        friend bool operator==(const Arc&, const Arc&) = default;
     };
     struct Inv {
         [[nodiscard]] auto tail() const -> uint32_t { return rep >> 1; }
@@ -423,7 +424,8 @@ public:
         bool operator()(const Arc& lhs, uint32_t n) const { return lhs.node[X] < n; }
         bool operator()(uint32_t n, const Arc& rhs) const { return n < rhs.node[X]; }
         bool operator()(const Arc& lhs, const Arc& rhs) const {
-            return lhs.node[X] < rhs.node[X] || (lhs.node[X] == rhs.node[X] && lhs.node[1 - X] < rhs.node[1 - X]);
+            return lhs.node[X] < rhs.node[X] || (lhs.node[X] == rhs.node[X] && lhs.node[1 - X] < rhs.node[1 - X]) ||
+                   (lhs.node[X] == rhs.node[X] && lhs.node[1 - X] == rhs.node[1 - X] && lhs.lit < rhs.lit);
         }
     };
     explicit ExtDepGraph(uint32_t numNodeGuess = 0);
@@ -433,7 +435,7 @@ public:
     void               update();
     auto               finalize(SharedContext& ctx) -> uint32_t;
     [[nodiscard]] bool frozen() const;
-    auto               attach(Solver& s, Constraint& p, uint64_t genId) -> uint64_t;
+    bool               attach(Solver& s, Constraint& p, uint64_t& genId);
     void               detach(Solver* s, Constraint& p);
 
     [[nodiscard]] auto arc(uint32_t id) const -> const Arc& { return fwdArcs_[id]; }

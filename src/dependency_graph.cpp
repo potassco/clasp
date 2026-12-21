@@ -952,20 +952,29 @@ auto ExtDepGraph::finalize(SharedContext& ctx) -> uint32_t {
     invArcs_.reserve(fwdArcs_.size());
     Node sent = {UINT32_MAX, UINT32_MAX};
     nodes_.resize(maxNode_, sent);
+    auto j = fwdArcs_.begin() + comEdge_;
     for (auto it = fwdArcs_.begin() + comEdge_, end = fwdArcs_.end(); it != end;) {
         uint32_t node = it->head();
         POTASSCO_CHECK_PRE(not comEdge_ || nodes_[node].invOff == UINT32_MAX,
                            "ExtDepGraph: invalid incremental update!");
         Inv inv;
         nodes_[node].invOff = size32(invArcs_);
-        do {
-            inv.lit = it->lit;
-            inv.rep = static_cast<uint32_t>(it->tail() << 1) | 1u;
-            invArcs_.push_back(inv);
-            ctx.setFrozen(it->lit.var(), true);
-        } while (++it != end && it->head() == node);
+        for (bool first = true;;) {
+            if (first || *it != j[-1]) {
+                inv.lit = it->lit;
+                inv.rep = static_cast<uint32_t>(it->tail() << 1) | 1u;
+                invArcs_.push_back(inv);
+                ctx.setFrozen(it->lit.var(), true);
+                *j++  = *it;
+                first = false;
+            }
+            if (++it == end || it->head() != node) {
+                break;
+            }
+        }
         invArcs_.back().rep ^= 1u;
     }
+    truncateVec(fwdArcs_, j);
     // sort by start node
     std::sort(fwdArcs_.begin() + comEdge_, fwdArcs_.end(), CmpArc<0>());
     for (auto it = fwdArcs_.begin() + comEdge_, end = fwdArcs_.end(); it != end;) {
@@ -979,21 +988,29 @@ auto ExtDepGraph::finalize(SharedContext& ctx) -> uint32_t {
     fwdArcs_.push_back(Arc::create(lit_false, UINT32_MAX, UINT32_MAX));
     return comEdge_;
 }
-auto ExtDepGraph::attach(Solver& s, Constraint& p, uint64_t genId) -> uint64_t {
+bool ExtDepGraph::attach(Solver& s, Constraint& p, uint64_t& genId) {
     POTASSCO_CHECK_PRE(not s.hasConflict(), "can't attach to conflicting assignment");
     auto count = static_cast<uint32_t>(genId >> 32);
     auto edges = static_cast<uint32_t>(genId);
     POTASSCO_ASSERT(edges <= comEdge_);
     uint32_t update = count == genCnt_ ? 0u : edges;
+    VarVec   todo;
+    todo.reserve(update);
     for (auto i : irange(count == genCnt_ ? edges : 0u, comEdge_)) {
         const Arc& a = fwdArcs_[i];
         if (a.head() != a.tail()) {
             if (s.topValue(a.lit.var()) == value_free) {
-                if (not update || not s.updateWatchData(a.lit, &p, i)) {
+                if (not update || s.removeWatch(a.lit, &p, true) == value_false) {
                     s.addWatch(a.lit, &p, i);
                 }
                 else {
+                    // NOTE: We can't simply rely on Solver::updateWatchData() because two or more edges/watches might
+                    // have the same literal.
+                    // E.g. we could have two watches w0 and w1 for edges {lit = 1, node = 1} and {lit = 1, node = 2}.
+                    // In this case, Solver::updateWatchData() would update the same watch twice (it only looks at the
+                    // literal).
                     --update;
+                    todo.push_back(i);
                 }
             }
             else if (s.isTrue(a.lit)) {
@@ -1004,7 +1021,9 @@ auto ExtDepGraph::attach(Solver& s, Constraint& p, uint64_t genId) -> uint64_t {
             break;
         }
     }
-    return (static_cast<uint64_t>(genCnt_) << 32) | comEdge_;
+    for (auto i : todo) { s.addWatch(fwdArcs_[i].lit, &p, i); }
+    genId = (static_cast<uint64_t>(genCnt_) << 32) | comEdge_;
+    return count == genCnt_;
 }
 void ExtDepGraph::detach(Solver* s, Constraint& p) {
     if (s) {
@@ -1066,10 +1085,11 @@ bool AcyclicityCheck::init(Solver& s) {
     }
     tags_.assign(graph_->nodes(), tagCnt_ = 0);
     parent_.resize(graph_->nodes());
-    todo_.clear();
     solver_ = &s;
-    genId_  = graph_->attach(s, *this, genId_);
-    return not s.hasConflict();
+    if (not graph_->attach(s, *this, genId_)) {
+        todo_.clear();
+    }
+    return not s.hasConflict() && (todo_.empty() || AcyclicityCheck::propagateFixpoint(s, nullptr));
 }
 
 auto AcyclicityCheck::startSearch() -> uint32_t {

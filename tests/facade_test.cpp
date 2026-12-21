@@ -1839,6 +1839,48 @@ TEST_CASE("Facade", "[facade]") {
         REQUIRE(libclasp.solve().sat());
         CHECK(libclasp.summary().numEnum == 1);
     }
+    SECTION("testAcycWatchUpdate") {
+        config.solve.numModels = 0;
+        auto& asp              = libclasp.startAsp(config, true);
+        lpAdd(asp, //
+              "#edge(2,0) : x1.\n"
+              "x1 :- x2.\n"
+              "{x2}.\n"
+              "#edge(0,1) : x2.\n");
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 2);
+        libclasp.update();
+        lpAdd(asp, //
+              "x3 :- not x4.\n"
+              "#edge(1,2) : x3.\n"
+              "x4 :- x2.\n");
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 2);
+    }
+    SECTION("testAcycIncrementalTodo") {
+        config.solve.numModels = 0;
+        auto iters             = GENERATE(5u, 0u);
+        CAPTURE(iters);
+        config.asp.iterations(iters);
+        auto& asp = libclasp.startAsp(config, true);
+        lpAdd(asp, //
+              "#edge(1,2) : x_1.\n"
+              "#edge(2,1) : not x_2.\n"
+              "x_3 :- not x_2.\n"
+              "x_1 :- 1 {x_3}.\n"
+              "x_2 :- not x_3.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 1);
+        libclasp.update();
+        lpAdd(asp, //
+              "#minimize{}.\n"
+              ":- x_2.\n"
+              //
+        );
+        REQUIRE(libclasp.solve().unsat());
+    }
 }
 
 TEST_CASE("Regressions", "[facade][regression]") {
