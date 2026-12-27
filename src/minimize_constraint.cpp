@@ -420,8 +420,9 @@ void DefaultMinimize::commitUpperBound(const Solver&)  {
 	if (step_.type == OptParams::bb_inc) { step_.size *= 2; }
 }
 bool DefaultMinimize::commitLowerBound(Solver& s, bool upShared) {
-	bool act  = active() && shared_->checkNext();
-	bool more = step_.lev < size_ && (step_.size > 1 || step_.lev != size_-1);
+	bool step = shared_->checkNext();
+	bool act  = active() && step;
+	bool more = step && step_.lev < size_ && (step_.size > 1 || step_.lev != size_-1);
 	if (act && step_.type && step_.lev < size_) {
 		uint32 x = step_.lev;
 		wsum_t L = opt()[x] + 1;
@@ -503,6 +504,7 @@ bool DefaultMinimize::updateBounds(bool applyStep) {
 		wsum_t*       myLow = step_.type ? end() : 0;
 		wsum_t*       bound = opt();
 		uint32        appLev= applyStep ? step_.lev : size_;
+		bool ok             = false;
 		for (uint32 i = 0; i != size_; ++i) {
 			wsum_t U = upper[i], B = bound[i];
 			if (i != appLev) {
@@ -511,9 +513,9 @@ bool DefaultMinimize::updateBounds(bool applyStep) {
 					if (i > step_.lev || L > myLow[i]) { myLow[i] = L; }
 					else                               { L = myLow[i]; }
 				}
-				if      (i > appLev) { bound[i] = SharedData::maxBound(); }
-				else if (U >= L)     { bound[i] = U; }
-				else                 { stepInit(size_); return false; }
+				if      (i > appLev)   { bound[i] = SharedData::maxBound(); }
+				else if (U >= L || ok) { bound[i] = U; ok = ok || U > L; }
+				else                   { stepInit(size_); return false; }
 				continue;
 			}
 			if (step_.type) {
@@ -531,6 +533,9 @@ bool DefaultMinimize::updateBounds(bool applyStep) {
 				}
 				if (U == L) {// done with current level?
 					bound[i] = U;
+					if (i < shared_->maxLevel() && bound[i + 1] != SharedData::maxBound()) {
+						std::fill(bound+i+1, bound+size_, SharedData::maxBound());
+					}
 					stepInit(++appLev);
 					continue;
 				}

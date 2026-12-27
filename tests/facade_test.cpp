@@ -1044,6 +1044,42 @@ TEST_CASE("Facade", "[facade]") {
 		CHECK(libclasp.summary().numEnum == 1);
 		CHECK_FALSE(libclasp.summary().model()->isTrue(x1));
 	}
+	SECTION("testIssue144") {
+		OptParams::BBAlgo algo = GENERATE(OptParams::bb_lin, OptParams::bb_hier, OptParams::bb_inc, OptParams::bb_dec);
+		CAPTURE(algo);
+#if CLASP_HAS_THREADS
+		bool validBound = GENERATE(true, false);
+#else
+		bool validBound = true;
+#endif
+		CAPTURE(validBound);
+		config.solve.numModels = 0;
+		config.addSolver(0).opt.algo = algo;
+		config.addSolver(0).heuId = Heuristic_t::Domain;
+		config.solve.optBound.push_back(validBound ? 1 : 0);
+		config.solve.optBound.push_back(0);
+		lpAdd(libclasp.startAsp(config, false),
+			"{x_3;x_2;x_1}.\n"
+			":- x_3, x_1.\n"
+			"#heuristic x_3. [0@2, true]\n"
+			"#minimize{not x_1=4, not x_2=1,x_3=1}@1.\n"
+			"#minimize{not x_3=1}@2.\n");
+		libclasp.prepare();
+		if (validBound) {
+			REQUIRE(libclasp.solve().sat());
+			CHECK(libclasp.summary().costs()->at(0) == 0);
+			CHECK(libclasp.summary().costs()->at(1) == 5);
+		}
+		else {
+#if CLASP_HAS_THREADS
+			ClaspFacade::SolveHandle it = libclasp.solve(SolveMode_t::AsyncYield);
+			if (!it.waitFor(2.0)) {
+				it.cancel();
+			}
+			REQUIRE(it.get().unsat());
+#endif
+		}
+	}
 	SECTION("testAcycSelfLoop") {
 		config.solve.numModels = 0;
 		config.satPre.type     = SatPreParams::sat_pre_ve_bce;

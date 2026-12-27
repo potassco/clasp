@@ -1,6 +1,7 @@
 clasp 3.4.3:
   * fixed issue https://github.com/potassco/clasp/issues/124
   * fixed issue https://github.com/potassco/clasp/issues/125
+  * fixed issue https://github.com/potassco/clasp/issues/144
   * fixed various issues found by differential fuzzing
     - huge thanks to Mate Soos and Roland Kaminski for finding and reporting!
 
