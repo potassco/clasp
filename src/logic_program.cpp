@@ -407,16 +407,21 @@ private:
 POTASSCO_WARNING_PUSH()
 POTASSCO_WARNING_IGNORE_GNU("-Wnon-virtual-dtor") // Base class dtor is protected and therefore non-virtual is safe.
 struct LogicProgram::DlpTr final : RuleTransform::ProgramAdapter {
-    DlpTr(LogicProgram* x, EdgeType e) : self(x), scc(PrgNode::scc_triv), gamma(PrgEdge::isGamma(e)) {}
+    DlpTr(LogicProgram* x, EdgeType e, uint32_t aScc = PrgNode::scc_triv)
+        : self(x)
+        , scc(aScc)
+        , gamma(PrgEdge::isGamma(e)) {}
     auto newAtom() -> Atom_t override {
         Atom_t   x = self->newAtom();
         PrgAtom* a = self->getAtom(x);
-        a->setScc(scc);
-        a->setSeen(true);
-        atoms.push_back(x);
-        if (isScc(scc)) {
-            self->auxData_->scc.push_back(a);
+        if (scc != PrgNode::scc_not_set) {
+            a->setScc(scc);
+            a->setSeen(true);
+            if (isScc(scc)) {
+                self->auxData_->scc.push_back(a);
+            }
         }
+        atoms.push_back(x);
         return x;
     }
     void addRule(const Rule& r) override {
@@ -427,7 +432,7 @@ struct LogicProgram::DlpTr final : RuleTransform::ProgramAdapter {
         Rule rs = rule.rule();
         POTASSCO_ASSERT(not rs.head.empty() || rs.ht == HeadType::disjunctive, "unexpected empty choice");
         POTASSCO_ASSERT(r.normal(), "unexpected rule type");
-        if (auto* body = self->assignBodyFor(rs, meta, gamma); not rs.head.empty()) {
+        if (auto* body = self->assignBodyFor(rs, meta, gamma, scc != PrgNode::scc_not_set); not rs.head.empty()) {
             auto  et = PrgEdge::makeType(rs.ht, gamma);
             auto* a  = self->getAtom(rs.head[0]);
             if (body->value() != value_false && not body->hasHead(a, PrgEdge::normal)) {
@@ -1469,7 +1474,7 @@ void LogicProgram::transformIntegrity(uint32_t nAtoms, uint32_t maxAux) {
     if (not integrity.empty() && (integrity.size() == 1 || (ratio(nAtoms, size32(bodies_)) > 0.5 &&
                                                             ratio(integrity.size(), size32(bodies_)) < 0.01))) {
         auto          aux = size32(atoms_);
-        DlpTr         str(this, PrgEdge::normal);
+        DlpTr         str(this, PrgEdge::normal, PrgNode::scc_not_set);
         RuleTransform tr(str);
         RuleBuilder   temp;
         // transform integrity constraints
@@ -1789,7 +1794,7 @@ auto LogicProgram::finalizeDisjunctions(Preprocessor& p, uint32_t numSccs) -> Sc
                     continue;
                 }
                 Rule     sr   = rule_.rule();
-                PrgBody* body = assignBodyFor(sr, meta, true);
+                PrgBody* body = assignBodyFor(sr, meta, true, true);
                 if (body->value() != value_false && sr.head.size() == 1) {
                     ++shifted;
                     body->addHead(getAtom(sr.head[0]), PrgEdge::normal);
@@ -2441,7 +2446,7 @@ auto LogicProgram::getBodyFor(const Rule& r, const SRule& meta) -> PrgBody* {
 auto LogicProgram::getTrueBody() -> PrgBody* {
     return getBodyFor(Rule::normal(HeadType::choice, {}, {}), SRule{.hash = 0, .pos = 0, .idx = findBody(0, 0)});
 }
-auto LogicProgram::assignBodyFor(const Rule& r, const SRule& meta, bool simpStrong) -> PrgBody* {
+auto LogicProgram::assignBodyFor(const Rule& r, const SRule& meta, bool simpStrong, bool markSeen) -> PrgBody* {
     auto* b = getBodyFor(r, meta);
     if (b->type() != BodyType::normal && r.normal()) {
         POTASSCO_ASSERT(meta.idx && getBody(*meta.idx)->type() == BodyType::normal);
@@ -2473,7 +2478,9 @@ auto LogicProgram::assignBodyFor(const Rule& r, const SRule& meta, bool simpStro
             setConflict();
         }
     }
-    b->setSeen(true);
+    if (markSeen) {
+        b->setSeen(true);
+    }
     b->assignVar(*this);
     return b;
 }

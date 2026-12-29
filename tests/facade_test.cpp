@@ -1427,6 +1427,25 @@ TEST_CASE("Facade", "[facade]") {
 #endif
         }
     }
+    SECTION("testIssue147") {
+        config.solve.numModels = 0;
+        auto tr                = GENERATE(Asp::LogicProgram::mode_native, Asp::LogicProgram::mode_transform_integ);
+        CAPTURE(tr);
+        config.asp.ext(tr);
+        auto& asp = libclasp.startAsp(config, false);
+        lpAdd(asp, //
+              "{a}.\n"
+              "b :- not a.\n"
+              "c :- b, a.\n"
+              "b :- c.\n"
+              "{d}.\n"
+              "e :- 3 {a, not c, d, not a, c, not b}.\n"
+              ":- e."
+              //
+        );
+        REQUIRE(libclasp.solve().sat());
+        CHECK(libclasp.summary().numEnum == 1);
+    }
     SECTION("testAcycSelfLoop") {
         config.solve.numModels = 0;
         config.satPre.type     = SatPreParams::sat_pre_ve_bce;
