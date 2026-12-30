@@ -1089,7 +1089,7 @@ bool AcyclicityCheck::init(Solver& s) {
     if (not graph_->attach(s, *this, genId_)) {
         todo_.clear();
     }
-    return not s.hasConflict() && (todo_.empty() || AcyclicityCheck::propagateFixpoint(s, nullptr));
+    return not s.hasConflict();
 }
 
 auto AcyclicityCheck::startSearch() -> uint32_t {
