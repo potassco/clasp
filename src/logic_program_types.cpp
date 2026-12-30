@@ -441,11 +441,23 @@ bool SccChecker::onNode(PrgNode* n, NodeType t, Call& c, uint32_t data) {
 static_assert(SboEdgeVec().empty());
 static_assert(SboEdgeVec().span().empty());
 SboEdgeVec::SboEdgeVec(SboEdgeVec&& o) noexcept { restore(std::move(o)); }
-void SboEdgeVec::Block::release(Block* b) { Potassco::SystemAllocator::deallocate(b); }
+void SboEdgeVec::Block::release(Block* b) {
+    Potassco::SystemAllocator::deallocate(b, Potassco::SystemAllocator::no_size_info, block_align);
+}
 auto SboEdgeVec::grow(Block* b) -> Block* {
     auto [sz, mc] = b ? std::pair(b->size, Potassco::safe_cast<uint32_t>(b->cap * 3u >> 1u)) : std::pair(2u, 4u);
-    auto  alloc   = Potassco::SystemAllocator::goodAllocSize(sizeof(Block) + (mc * sizeof(PrgEdge)));
-    auto* block   = static_cast<Block*>(Potassco::SystemAllocator::reallocate(b, alloc));
+    auto   alloc  = Potassco::SystemAllocator::goodAllocSize(sizeof(Block) + (mc * sizeof(PrgEdge)), block_align);
+    Block* block;
+    if constexpr (block_align <= Potassco::SystemAllocator::default_align) {
+        block = static_cast<Block*>(Potassco::SystemAllocator::reallocate(b, alloc));
+    }
+    else { // realloc() does not maintain the alignment
+        block = static_cast<Block*>(Potassco::SystemAllocator::allocate(alloc, block_align));
+        if (b) {
+            std::memcpy(block, b, sizeof(Block) + (b->size * sizeof(PrgEdge)));
+            Block::release(b);
+        }
+    }
     if (not b) {
         block->data[0] = data_[0];
         block->data[1] = data_[1];

@@ -395,6 +395,9 @@ private:
     static constexpr auto ptr_mask  = 0xCu;
     static constexpr auto ptr_shift = sizeof(uintptr_t) > sizeof(uint32_t) ? 32u : 0u;
     static constexpr auto mem_cpy   = std::endian::native == std::endian::little;
+    // On 64-bit, the lowest four bits of a block-ptr must be zero, but malloc() might only guarantee an alignment of 8
+    // (e.g. Emscripten with -m64).
+    static constexpr auto block_align = static_cast<std::align_val_t>(ptr_shift != 0u ? 16u : alignof(uint32_t));
 
     //! Returns whether the vector is in "small" state.
     [[nodiscard]] constexpr auto isSmall() const noexcept -> bool { return (data_[0].rep & 15u) != ptr_mask; }
