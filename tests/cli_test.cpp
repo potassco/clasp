@@ -596,12 +596,13 @@ TEST_CASE("Cli options", "[cli]") {
 		REQUIRE_FALSE(config.setValue("solver.block_restarts", "0,1.3"));
 
 		REQUIRE(config.setValue("solver.block_restarts", "5000"));
-		REQUIRE(config.getValue("solver.block_restarts") == "5000,1.4,10000,e");
 		RestartParams::Block b = config.search(0).restart.block;
 		REQUIRE(b.window == 5000);
 		REQUIRE(b.first == 10000);
+		REQUIRE(b.fscale == 140u);
 		REQUIRE(b.scale() == 1.4f);
 		REQUIRE(b.avg == uint32(MovingAvg::avg_ema));
+		REQUIRE(config.getValue("solver.block_restarts") == "5000,1.4,10000,e");
 
 		REQUIRE_FALSE(config.setValue("solver.block_restarts", "5000,0.8"));
 		REQUIRE_FALSE(config.setValue("solver.block_restarts", "5000,5.1"));
